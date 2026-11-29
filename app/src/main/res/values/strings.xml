@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Velvet</string>
+    <string name="playback_error_sign_in">YouTube asks you to sign in. Tap to sign in.</string>
+    <string name="playback_error_network">Can\'t reach YouTube Music. Tap to try again.</string>
+    <string name="playback_error_unavailable">This track can\'t be played.</string>
+    <string name="playback_error_unknown">Playback stopped. Tap to try again.</string>
+    <string name="mini_player_stop">Stop playback</string>
+    <string name="mini_player_session_active">Active session</string>
+    <string name="mini_player_close_session">Close</string>
+    <string name="mini_player_keep_playing">Keep playing</string>
+</resources>

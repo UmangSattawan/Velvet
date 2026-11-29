@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Velvet monochrome mark for status bar pill, Dynamic Island, and media notification -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9.8,4.2c-0.95,0 -1.7,0.75 -1.7,1.7v5.2c-0.45,-0.15 -0.95,-0.25 -1.5,-0.25c-2.55,0 -4.6,2.05 -4.6,4.6s2.05,4.6 4.6,4.6s4.9,-2.05 4.9,-4.6V5.9c0,-0.95 -0.75,-1.7 -1.7,-1.7z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14.7,6.6c-0.95,0 -1.7,0.75 -1.7,1.7v6.6c0,0.95 0.75,1.7 1.7,1.7s1.7,-0.75 1.7,-1.7V8.3c0,-0.95 -0.75,-1.7 -1.7,-1.7z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19.5,9.4c-0.95,0 -1.7,0.75 -1.7,1.7v2.4c0,0.95 0.75,1.7 1.7,1.7s1.7,-0.75 1.7,-1.7v-2.4c0,-0.95 -0.75,-1.7 -1.7,-1.7z" />
+</vector>

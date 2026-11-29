@@ -1,0 +1,17 @@
+<resources>
+    <string name="feature_search_title">Search</string>
+    <string name="feature_search_placeholder">Songs, lyrics, artists, albums</string>
+    <string name="feature_search_hint_title">Find your next obsession</string>
+    <string name="feature_search_hint">Search songs, lyrics, artists, albums or playlists on YouTube Music.</string>
+    <string name="feature_search_recent">Recent searches</string>
+    <string name="feature_search_suggestions">Suggestions</string>
+    <string name="feature_search_fill_suggestion">Fill search with %1$s</string>
+    <string name="feature_search_remove_recent">Remove %1$s from recent searches</string>
+    <string name="feature_search_no_results">No matches for \"%1$s\"</string>
+    <string name="feature_search_no_results_hint">Try a different lyric line, artist name, or spelling.</string>
+    <string name="feature_search_top_result">Top result</string>
+    <string name="feature_search_songs">Songs</string>
+    <string name="feature_search_albums">Albums</string>
+    <string name="feature_search_artists">Artists</string>
+    <string name="feature_search_playlists">Playlists</string>
+</resources>

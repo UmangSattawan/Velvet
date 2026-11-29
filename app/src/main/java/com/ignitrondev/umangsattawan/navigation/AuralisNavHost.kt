@@ -1,0 +1,101 @@
+/*
+ * Copyright (c) 2026 IgnitronDev
+ */
+package com.ignitrondev.umangsattawan.navigation
+
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.navOptions
+import androidx.navigation.compose.NavHost
+import com.ignitrondev.umangsattawan.core.ui.CatalogActions
+import com.ignitrondev.umangsattawan.domain.model.MusicTrack
+import com.ignitrondev.umangsattawan.domain.player.PlayerController
+import com.ignitrondev.umangsattawan.feature.browse.navigation.browseScreens
+import com.ignitrondev.umangsattawan.feature.browse.navigation.navigateToAlbum
+import com.ignitrondev.umangsattawan.feature.browse.navigation.navigateToArtist
+import com.ignitrondev.umangsattawan.feature.browse.navigation.navigateToPlaylist
+import com.ignitrondev.umangsattawan.feature.home.navigation.HomeRoute
+import com.ignitrondev.umangsattawan.feature.home.navigation.homeScreen
+import com.ignitrondev.umangsattawan.feature.library.navigation.navigateToLibraryCollection
+import com.ignitrondev.umangsattawan.feature.library.navigation.libraryScreen
+import com.ignitrondev.umangsattawan.feature.search.navigation.searchScreen
+import com.ignitrondev.umangsattawan.feature.settings.navigation.navigateToAbout
+import com.ignitrondev.umangsattawan.feature.settings.navigation.navigateToSettings
+import com.ignitrondev.umangsattawan.feature.settings.navigation.navigateToSignIn
+import com.ignitrondev.umangsattawan.feature.settings.navigation.settingsScreen
+
+@Composable
+fun AuralisNavHost(
+    navController: NavHostController,
+    player: PlayerController,
+    modifier: Modifier = Modifier,
+) {
+    // Feature modules never depend on each other: the app tells them where items lead.
+    val actions = remember(navController, player) {
+        CatalogActions(
+            openAlbum = navController::navigateToAlbum,
+            openArtist = navController::navigateToArtist,
+            openPlaylist = navController::navigateToPlaylist,
+            playTrack = { track, queue -> player.play(queueStartingAt(track, queue)) },
+        )
+    }
+    NavHost(
+        navController = navController,
+        startDestination = HomeRoute,
+        modifier = modifier,
+        // Short fades between pages. Now Playing is not a page: the app shell lays it over the
+        // NavHost, grown out of the mini player.
+        enterTransition = { fadeIn(tween(PAGE_FADE_MS)) },
+        exitTransition = { fadeOut(tween(PAGE_FADE_MS)) },
+        popEnterTransition = { fadeIn(tween(PAGE_FADE_MS)) },
+        popExitTransition = { fadeOut(tween(PAGE_FADE_MS)) },
+    ) {
+        homeScreen(
+            actions,
+            onOpenSettings = {
+                // Same as tapping the Settings tab: one copy of each tab, state saved and restored.
+                navController.navigateToSettings(
+                    navOptions {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    },
+                )
+            },
+        )
+        searchScreen(actions)
+        libraryScreen(
+            actions,
+            onSignIn = navController::navigateToSignIn,
+            onOpenCollection = navController::navigateToLibraryCollection,
+            onBack = { navController.popBackStack() },
+        )
+        settingsScreen(
+            onSignIn = navController::navigateToSignIn,
+            onSignInDone = { navController.popBackStack() },
+            onOpenAbout = navController::navigateToAbout,
+            onBack = { navController.popBackStack() },
+        )
+        browseScreens(actions, onBack = { navController.popBackStack() })
+    }
+}
+
+/**
+ * A tapped track plays with the list it was in as the queue. A track that is not in that list
+ * (the search top result is shown apart from the songs) goes first, so the tapped track is
+ * always the one that plays.
+ */
+internal fun queueStartingAt(track: MusicTrack, queue: List<MusicTrack>): Pair<List<MusicTrack>, Int> {
+    val index = queue.indexOfFirst { it.id == track.id && it.sourceId == track.sourceId }
+    return if (index >= 0) queue to index else (listOf(track) + queue) to 0
+}
+
+private fun PlayerController.play(start: Pair<List<MusicTrack>, Int>) = play(start.first, start.second)
+
+private const val PAGE_FADE_MS = 200

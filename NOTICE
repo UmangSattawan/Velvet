@@ -1,0 +1,44 @@
+Velvet
+Copyright (c) 2026 Umang Sattawan
+
+Velvet is free software, licensed under the GNU General Public License,
+version 3 (GPL-3.0). The full license text is in the LICENSE file.
+
+Brand Assets
+------------
+The name "Velvet" and the Velvet logo assets are brand assets of Umang Sattawan
+and are not licensed under the GPL-3.0. Forks should not present themselves as
+the official Velvet release.
+
+Unofficial Client
+-----------------
+Velvet is an independent, unofficial YouTube Music client. It is not affiliated
+with, endorsed by, or sponsored by YouTube or Google LLC.
+
+Third-Party Components
+----------------------
+Velvet includes or depends on the following third-party open-source components,
+each used under its respective license:
+
+  Component                                   License
+  ------------------------------------------  --------------------------
+  AndroidX (Jetpack Compose, Media3, Room,    Apache License 2.0
+    Lifecycle, Navigation, Core, Test)
+  Kotlin Standard Library & Coroutines        Apache License 2.0
+  kotlinx.serialization                       Apache License 2.0
+  Dagger / Hilt                               Apache License 2.0
+  Ktor Client & Coil                          Apache License 2.0
+  Backdrop (Kyant0)                           Apache License 2.0
+  InnerTubeX                                  GPL-3.0
+  Inter Typeface                              SIL Open Font License 1.1
+    Copyright 2020 The Inter Project Authors
+    (https://github.com/rsms/inter)
+  Space Grotesk Typeface                      SIL Open Font License 1.1
+    Copyright 2020 The Space Grotesk Project Authors
+    (https://github.com/floriankarsten/space-grotesk)
+
+The full font licenses ship inside the app under
+core/designsystem/src/main/assets/licenses/.
+
+The BotGuard proof-of-origin integration in :provider:botguard follows the
+open-source pattern documented by NewPipe and Metrolist (GPL-3.0).

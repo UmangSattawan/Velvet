@@ -1,0 +1,7 @@
+<resources>
+    <string name="core_designsystem_play">Play</string>
+    <string name="core_designsystem_pause">Pause</string>
+    <string name="core_designsystem_next_track">Next track</string>
+    <string name="core_designsystem_open_player">Open player</string>
+    <string name="core_designsystem_clear_search">Clear search</string>
+</resources>
