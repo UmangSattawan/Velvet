@@ -22,27 +22,36 @@ data class AppRelease(
     val apkUrl: String?,
     val notes: List<ReleaseNote> = emptyList(),
     val publishedAt: String? = null,
-)
+) {
+    /** Direct APK asset download when attached, falling back to the GitHub Release page. */
+    val downloadUrl: String get() = apkUrl?.takeIf { it.isNotBlank() } ?: pageUrl
+}
 
 /**
- * Keeps track of whether a newer Auralis is available, for the update dot on the Settings tab and
- * the update card in Settings.
+ * Keeps track of whether a newer Velvet release is available on GitHub Releases, powering both
+ * the automatic startup popup and the manual "Check for Updates" action in Settings.
  */
 interface AppUpdates {
-    /**
-     * The newest update found, or null. It starts from the last result saved on the device, so the
-     * dot survives a restart while offline, and it is dropped once that version is installed.
-     */
+    /** The newest available update found during this session, or null when up to date. */
     val available: StateFlow<AppRelease?>
+
+    /** Whether the Update Available popup should currently be displayed over the app shell. */
+    val promptVisible: StateFlow<Boolean>
 
     /** Checks now, for the Settings button. Returns the update, or null when up to date. Throws when the check fails. */
     suspend fun checkNow(): AppRelease?
 
-    /** Checks only when the last check is old enough. Failures are ignored: it runs in the background. */
+    /** Checks once per app launch in the background. Network errors and API rate limits are ignored silently. */
     suspend fun checkIfDue()
+
+    /** Hides the update popup for the remainder of the current session (reminds again on next launch). */
+    fun dismissPromptForSession()
+
+    /** Re-opens the update popup if a newer release is already known. */
+    fun showPrompt()
 }
 
-/** Where Auralis releases are published. Calls fail with an exception when they cannot be read. */
+/** Where Velvet releases are published. Calls fail with an exception when they cannot be read. */
 interface AppReleaseRepository {
     suspend fun releases(): List<AppRelease>
 }
@@ -55,6 +64,17 @@ interface AppReleaseRepository {
 fun findUpdate(installed: AppVersion, releases: List<AppRelease>): AppRelease? =
     releases
         .filter { it.apkUrl != null }
+        .filter { installed.isPreRelease || !it.version.isPreRelease }
+        .maxByOrNull { it.version }
+        ?.takeIf { it.version > installed }
+
+/**
+ * Same SemVer comparison as [findUpdate], but allows releases without an attached `.apk` asset
+ * so the app can still open the GitHub Release webpage (`html_url`) as a fallback.
+ */
+fun findUpdateAllowingWebFallback(installed: AppVersion, releases: List<AppRelease>): AppRelease? =
+    releases
+        .filter { it.downloadUrl.isNotBlank() }
         .filter { installed.isPreRelease || !it.version.isPreRelease }
         .maxByOrNull { it.version }
         ?.takeIf { it.version > installed }

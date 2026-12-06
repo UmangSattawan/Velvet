@@ -3,6 +3,7 @@
  */
 package com.ignitrondev.umangsattawan.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -51,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -83,6 +85,7 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.GlassNavigation
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
 import com.ignitrondev.umangsattawan.core.designsystem.component.LocalBottomChromePadding
+import com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled
 import com.ignitrondev.umangsattawan.core.designsystem.component.glassNavigationBarPadding
 import com.ignitrondev.umangsattawan.core.designsystem.component.prefetchArtworkAndWash
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
@@ -147,9 +150,29 @@ fun AuralisApp(
         }
     }
     val containerCorner by animateDpAsState(if (showPlayer) 0.dp else MiniPlayerHeight / 2, motion.fade(), label = "player corner")
+    val availableUpdate by appViewModel.availableUpdate.collectAsStateWithLifecycle()
+    val updatePromptVisible by appViewModel.updatePromptVisible.collectAsStateWithLifecycle()
+    val showUpdatePopup = updatePromptVisible && availableUpdate != null
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val updateBackdropBlurDp by animateDpAsState(
+        targetValue = if (showUpdatePopup && liquidGlassEnabled) 14.dp else 0.dp,
+        animationSpec = if (motion.reducedMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.85f, stiffness = 360f),
+        label = "updatePopupBackdropBlur",
+    )
 
-    SharedTransitionLayout(modifier = modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
+        SharedTransitionLayout(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && updateBackdropBlurDp > 0.5.dp) {
+                        Modifier.blur(updateBackdropBlurDp)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             GlassLayers(
                 modifier = Modifier
                     .fillMaxSize()
@@ -339,6 +362,14 @@ fun AuralisApp(
                 )
             }
         }
+    }
+
+        UpdateAvailablePopup(
+            visible = showUpdatePopup,
+            installedVersion = appViewModel.installedVersion,
+            release = availableUpdate,
+            onDismiss = appViewModel::dismissUpdatePrompt,
+        )
     }
 }
 

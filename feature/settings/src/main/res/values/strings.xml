@@ -45,4 +45,12 @@
     <string name="feature_settings_liquid_glass_title">Liquid Glass</string>
     <string name="feature_settings_liquid_glass_on_desc">Real-time refractive blur &amp; prism glass</string>
     <string name="feature_settings_liquid_glass_off_desc">Sleek obsidian glass (maximum 144Hz efficiency)</string>
+    <string name="feature_settings_app_updates_section">App Updates</string>
+    <string name="feature_settings_check_updates">Check for Updates</string>
+    <string name="feature_settings_checking_updates">Checking…</string>
+    <string name="feature_settings_up_to_date">You\'re on the latest version (v%1$s).</string>
+    <string name="feature_settings_update_check_failed">Couldn\'t check for updates right now. Check your connection and try again.</string>
+    <string name="feature_settings_update_found">Velvet v%1$s is available on GitHub Releases.</string>
+    <string name="feature_settings_view_update">View Update (v%1$s)</string>
+    <string name="feature_settings_updates_idle_desc">Automatically checks GitHub Releases on startup.</string>
 </resources>

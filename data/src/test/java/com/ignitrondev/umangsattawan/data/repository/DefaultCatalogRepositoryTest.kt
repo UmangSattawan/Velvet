@@ -32,7 +32,7 @@ class DefaultCatalogRepositoryTest {
     fun homeIsCachedUntilItExpiresOrIsRefreshed() = runTest {
         val provider = CountingProvider()
         var now = 0L
-        val repository = DefaultCatalogRepository(provider) { now }
+        val repository = DefaultCatalogRepository(provider = provider, clock = { now })
 
         repository.home()
         now += 60_000

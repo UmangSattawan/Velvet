@@ -68,6 +68,7 @@ import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
 import com.ignitrondev.umangsattawan.core.ui.LoadingState
 import com.ignitrondev.umangsattawan.core.ui.MessageState
 import com.ignitrondev.umangsattawan.domain.auth.AuthState
+import com.ignitrondev.umangsattawan.domain.update.AppRelease
 import com.ignitrondev.umangsattawan.core.ui.R as UiR
 
 @Composable
@@ -78,6 +79,8 @@ fun SettingsScreen(
 ) {
     val state by viewModel.authState.collectAsStateWithLifecycle()
     val isCheckingSubscription by viewModel.isCheckingSubscription.collectAsStateWithLifecycle()
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val updateCheckState by viewModel.updateCheckState.collectAsStateWithLifecycle()
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -142,6 +145,14 @@ fun SettingsScreen(
                 )
             }
         }
+
+        AppUpdatesSection(
+            installedVersion = viewModel.installedVersion,
+            availableUpdate = availableUpdate,
+            checkState = updateCheckState,
+            onCheckForUpdates = viewModel::checkForUpdates,
+            onOpenUpdate = viewModel::openAvailableUpdate,
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -371,6 +382,94 @@ private fun AccountContent(
                     onClick = onSignOut,
                     modifier = Modifier.testTag("settings_sign_out_button"),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdatesSection(
+    installedVersion: String,
+    availableUpdate: AppRelease?,
+    checkState: UpdateCheckUiState,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdate: () -> Unit,
+) {
+    val colors = AuralisTheme.colors
+    val spacing = AuralisTheme.spacing
+    val isChecking = checkState is UpdateCheckUiState.Checking
+    val cleanInstalled = installedVersion.trim().removePrefix("v").removePrefix("V")
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.feature_settings_app_updates_section),
+            style = AuralisTheme.typography.sectionTitle,
+            color = colors.contentPrimary,
+        )
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                val statusText = when {
+                    availableUpdate != null -> stringResource(
+                        R.string.feature_settings_update_found,
+                        availableUpdate.version.toString(),
+                    )
+                    checkState is UpdateCheckUiState.UpToDate -> stringResource(
+                        R.string.feature_settings_up_to_date,
+                        cleanInstalled,
+                    )
+                    checkState is UpdateCheckUiState.Unavailable -> stringResource(
+                        R.string.feature_settings_update_check_failed,
+                    )
+                    else -> stringResource(R.string.feature_settings_updates_idle_desc)
+                }
+
+                Text(
+                    text = statusText,
+                    style = AuralisTheme.typography.bodySmall,
+                    color = if (availableUpdate != null) colors.contentPrimary else colors.contentSecondary,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (availableUpdate != null) {
+                        GlassButton(
+                            text = stringResource(
+                                R.string.feature_settings_view_update,
+                                availableUpdate.version.toString(),
+                            ),
+                            icon = AuralisIcons.Download,
+                            onClick = onOpenUpdate,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_view_update_button"),
+                        )
+                        GlassIconButton(
+                            icon = AuralisIcons.Retry,
+                            contentDescription = stringResource(R.string.feature_settings_check_updates),
+                            enabled = !isChecking,
+                            onClick = onCheckForUpdates,
+                            size = 48.dp,
+                            style = GlassStyle.Floating,
+                            modifier = Modifier.testTag("settings_recheck_updates_button"),
+                        )
+                    } else {
+                        GlassButton(
+                            text = stringResource(
+                                if (isChecking) R.string.feature_settings_checking_updates
+                                else R.string.feature_settings_check_updates,
+                            ),
+                            icon = AuralisIcons.Retry,
+                            enabled = !isChecking,
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_check_updates_button"),
+                        )
+                    }
+                }
             }
         }
     }
