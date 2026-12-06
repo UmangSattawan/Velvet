@@ -155,13 +155,25 @@ fun AuralisApp(
                     .fillMaxSize()
                     .background(AuralisTheme.colors.background),
                 overlay = {
+                    val bgColor = AuralisTheme.colors.background
+                    val topScrimBrush = remember(bgColor) {
+                        Brush.verticalGradient(listOf(bgColor, Color.Transparent))
+                    }
+                    val bottomScrimBrush = remember(bgColor) {
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.42f to bgColor.copy(alpha = 0.44f),
+                            0.78f to bgColor.copy(alpha = 0.78f),
+                            1.0f to bgColor.copy(alpha = 0.92f),
+                        )
+                    }
                     // Subtle top scrim under status bar so scrolling content never clashes with system icons.
                     Box(
                         Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + spacing.md)
-                            .background(Brush.verticalGradient(listOf(AuralisTheme.colors.background, Color.Transparent))),
+                            .background(topScrimBrush),
                     )
                     // Soft dark bottom gradient shadow behind the floating toggle so scrolling
                     // titles and artwork gently fade underneath and never visually overlap the toggle.
@@ -171,14 +183,7 @@ fun AuralisApp(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .height(barPadding + 36.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.0f to Color.Transparent,
-                                        0.42f to AuralisTheme.colors.background.copy(alpha = 0.44f),
-                                        0.78f to AuralisTheme.colors.background.copy(alpha = 0.78f),
-                                        1.0f to AuralisTheme.colors.background.copy(alpha = 0.92f),
-                                    ),
-                                ),
+                                .background(bottomScrimBrush),
                         )
                     }
                     // Tap-outside backdrop scrim when the mini-player inline close controls are open.
@@ -323,7 +328,13 @@ fun AuralisApp(
                         navController.navigateToArtist(artistId)
                     },
                     modifier = Modifier.sharedContainer(this@SharedTransitionLayout, this@AnimatedVisibility, RoundedCornerShape(containerCorner)),
-                    artworkModifier = Modifier.sharedArtwork(this@SharedTransitionLayout, this@AnimatedVisibility),
+                    artworkModifier = { renderInOverlay ->
+                        Modifier.sharedArtwork(
+                            shared = this@SharedTransitionLayout,
+                            visibility = this@AnimatedVisibility,
+                            renderInOverlay = renderInOverlay,
+                        )
+                    },
                     revealModifier = Modifier.animateEnterExit(enter = motion.reveal, exit = motion.conceal),
                 )
             }
@@ -451,12 +462,17 @@ private fun Modifier.sharedContainer(
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun Modifier.sharedArtwork(shared: SharedTransitionScope, visibility: AnimatedVisibilityScope): Modifier =
+private fun Modifier.sharedArtwork(
+    shared: SharedTransitionScope,
+    visibility: AnimatedVisibilityScope,
+    renderInOverlay: Boolean = true,
+): Modifier =
     with(shared) {
         this@sharedArtwork.sharedElement(
             sharedContentState = rememberSharedContentState(SHARED_ARTWORK),
             animatedVisibilityScope = visibility,
             boundsTransform = AuralisTheme.motion.sharedBounds,
+            renderInOverlayDuringTransition = renderInOverlay,
             clipInOverlayDuringTransition = NoOverlayClip,
         )
     }

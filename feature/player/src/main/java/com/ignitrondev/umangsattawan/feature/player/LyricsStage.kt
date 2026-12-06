@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -55,12 +56,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
 import com.ignitrondev.umangsattawan.domain.model.LyricLine
 import com.ignitrondev.umangsattawan.domain.model.Lyrics
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * How one lyric line looks (opacity + scale-simulated font size).
@@ -68,30 +71,66 @@ import kotlin.math.floor
 internal data class LineLook(val alpha: Float, val sizeSp: Float)
 
 /**
- * Apple Music-inspired synced lyrics hierarchy:
+ * Pre-allocated quantized [BlurEffect] lookup table so Apple Music depth-of-field blur runs at
+ * locked 120Hz/144Hz with ZERO per-frame BlurEffect heap allocations.
+ */
+internal class QuantizedBlurCache(private val density: Float) {
+    private val effects: Array<RenderEffect?> = Array(BUCKET_COUNT) { bucket ->
+        if (bucket == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            null
+        } else {
+            val radiusPx = (bucket * STEP_DP) * density
+            BlurEffect(radiusX = radiusPx, radiusY = radiusPx, edgeTreatment = TileMode.Decal)
+        }
+    }
+
+    fun forDp(blurDp: Float): RenderEffect? {
+        if (blurDp <= 0.35f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val bucket = (blurDp / STEP_DP).roundToInt().coerceIn(1, BUCKET_COUNT - 1)
+        return effects[bucket]
+    }
+
+    private companion object {
+        const val STEP_DP = 0.5f
+        const val BUCKET_COUNT = 12 // 0.0dp .. 5.5dp in 0.5dp steps
+    }
+}
+
+@Composable
+internal fun rememberQuantizedBlurCache(): QuantizedBlurCache {
+    val density = LocalDensity.current.density
+    return remember(density) { QuantizedBlurCache(density) }
+}
+
+/**
+ * Authentic Apple Music synced lyrics hierarchy:
  * - Active line shines at crisp full brightness & bold popped scale.
- * - Upcoming lines sit gently translucent so you can read ahead effortlessly.
- * - Sung lines softly recede into the ambient backdrop.
+ * - Upcoming & sung lines progressively shrink and softly blur for cinematic depth-of-field.
  */
 internal fun lineLook(distance: Int, expand: Float, synced: Boolean): LineLook {
     if (!synced) return LineLook(alpha = 0.88f, sizeSp = lerp(LIVE_PLAIN_SP, FULL_OTHER_SP, expand))
-    val liveAlpha = when (abs(distance)) {
+    val absDist = abs(distance)
+    val liveAlpha = when (absDist) {
         0 -> 1f
-        1 -> if (distance < 0) 0.42f else 0.56f
-        2 -> 0.24f
+        1 -> if (distance < 0) 0.40f else 0.56f
+        2 -> 0.22f
         else -> 0.10f
     }
-    val liveSize = when (abs(distance)) {
+    val liveSize = when (absDist) {
         0 -> LIVE_ACTIVE_SP
-        1 -> 18.5f
-        else -> 16.5f
+        1 -> 18.2f
+        else -> 16.0f
     }
     val fullAlpha = when {
         distance == 0 -> 1f
-        distance > 0 -> (0.64f - (distance - 1) * 0.07f).coerceAtLeast(0.36f)
-        else -> (0.30f + distance * 0.04f).coerceAtLeast(0.16f)
+        distance > 0 -> (0.62f - (distance - 1) * 0.08f).coerceAtLeast(0.30f)
+        else -> (0.28f + distance * 0.04f).coerceAtLeast(0.14f)
     }
-    val fullSize = if (distance == 0) FULL_ACTIVE_SP else FULL_OTHER_SP
+    val fullSize = when {
+        distance == 0 -> FULL_ACTIVE_SP
+        absDist == 1 -> FULL_OTHER_SP
+        else -> (FULL_OTHER_SP - (absDist - 1) * 1.1f).coerceAtLeast(22.2f)
+    }
     return LineLook(alpha = lerp(liveAlpha, fullAlpha, expand), sizeSp = lerp(liveSize, fullSize, expand))
 }
 
@@ -123,13 +162,11 @@ private fun rememberLivePosition(positionMs: Long, isPlaying: Boolean): LongStat
 }
 
 /**
- * Apple Music-inspired synced & plain lyrics stage:
- * - Renders every lyric line cleanly with expressive spring line-change animations (scale bounce,
- *   upward lift, luminous focus glow, and subtle progressive blur on inactive lines).
- * - Immediately positions at the active lyric line when opened mid-song, then smoothly glides on
- *   every line transition with spring physics.
- * - Tapping any synced line seeks directly to that lyric; dragging temporarily pauses auto-follow
- *   and smoothly clears inactive-line blur so the user can read freely.
+ * Apple Music-style synced & plain lyrics stage:
+ * - Active line pops smoothly in scale & brightness while inactive lines shrink and softly blur
+ *   with zero-allocation cached depth-of-field blur.
+ * - Manually scrolling immediately clears blur so every line is sharp to read, then smoothly
+ *   glides back with animation to the live active lyric ~1.8 seconds after scrolling stops.
  */
 @Composable
 internal fun LyricsStage(
@@ -147,10 +184,9 @@ internal fun LyricsStage(
 ) {
     val motion = AuralisTheme.motion
     val spacing = AuralisTheme.spacing
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val blurCache = rememberQuantizedBlurCache()
     val hasRealSync = lyrics.isSynced
-    // If both YouTube Music and LRCLIB only have plain untimed text for a rare track, compute
-    // smooth character-weighted pacing across the track duration so lines still animate & follow
-    // playback instead of freezing as a static wall of text.
     val effectiveLyrics = remember(lyrics, durationMs) {
         if (lyrics.isSynced || durationMs <= 5_000L || lyrics.lines.isEmpty()) {
             lyrics
@@ -163,17 +199,21 @@ internal fun LyricsStage(
     val livePosition = rememberLivePosition(positionMs, isPlaying)
     val active by remember(effectiveLyrics) { derivedStateOf { effectiveLyrics.activeLineIndex(livePosition.longValue + LEAD_MS) } }
     val dragged by list.interactionSource.collectIsDraggedAsState()
-    var pausedUntilMs by remember(effectiveLyrics) { mutableLongStateOf(0L) }
-    var resume by remember { mutableIntStateOf(0) }
+    val scrollInProgress by remember { derivedStateOf { list.isScrollInProgress } }
+
+    var manualBrowsing by remember(effectiveLyrics) { mutableStateOf(false) }
+    var resumeTrigger by remember(effectiveLyrics) { mutableIntStateOf(0) }
     var didInitialSnap by remember(effectiveLyrics) { mutableStateOf(false) }
 
-    LaunchedEffect(dragged) {
+    // Detect manual user scroll, keep lyrics unblurred while browsing, then wait 1.8s after
+    // drag + fling settle before smoothly animating right back to the active singing line.
+    LaunchedEffect(dragged, scrollInProgress) {
         if (dragged) {
-            pausedUntilMs = Long.MAX_VALUE
-        } else if (pausedUntilMs == Long.MAX_VALUE) {
-            pausedUntilMs = System.currentTimeMillis() + FOLLOW_PAUSE_MS
+            manualBrowsing = true
+        } else if (manualBrowsing && !scrollInProgress) {
             delay(FOLLOW_PAUSE_MS)
-            resume++
+            manualBrowsing = false
+            resumeTrigger++
         }
     }
 
@@ -181,12 +221,12 @@ internal fun LyricsStage(
     val currentBottomInset by rememberUpdatedState(bottomInset)
     val velocity = remember(effectiveLyrics) { FloatArray(1) }
 
-    // Smoothly track the active line with spring physics (snaps cleanly on initial open mid-song)
-    LaunchedEffect(effectiveLyrics, active, expanded, resume) {
+    // Smoothly track the active lyric with critically damped Apple spring physics.
+    // Never performs an abrupt teleport when returning from manual scroll — smoothly animates back!
+    LaunchedEffect(effectiveLyrics, active, expanded, resumeTrigger, manualBrowsing) {
         if (!synced) return@LaunchedEffect
-        if (expanded && System.currentTimeMillis() < pausedUntilMs) return@LaunchedEffect
+        if (expanded && manualBrowsing) return@LaunchedEffect
         val target = active.coerceAtLeast(0).coerceAtMost(effectiveLyrics.lines.lastIndex.coerceAtLeast(0))
-        var jumped = !didInitialSnap
         if (!didInitialSnap) {
             didInitialSnap = true
             list.scrollToItem(target)
@@ -195,7 +235,7 @@ internal fun LyricsStage(
         var calmSince = 0L
         while (true) {
             val frame = withFrameNanos { it }
-            if (dragged) {
+            if (dragged || manualBrowsing) {
                 velocity[0] = 0f
                 return@LaunchedEffect
             }
@@ -204,20 +244,23 @@ internal fun LyricsStage(
             val info = list.layoutInfo
             val item = info.visibleItemsInfo.firstOrNull { it.index == target }
             if (item == null) {
-                list.scrollToItem(target)
-                jumped = true
+                // Target scrolled off-screen (e.g., user browsed far away): glide smoothly back with animation!
+                val viewportHeight = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
+                val targetOffset = -(viewportHeight * LIST_FOCUS * 0.65f).roundToInt()
                 velocity[0] = 0f
+                list.animateScrollToItem(index = target, scrollOffset = targetOffset)
+                lastFrame = 0L
                 continue
             }
             val delta = focusDelta(item.offset, item.size, info.viewportStartOffset, info.viewportEndOffset, LIST_FOCUS)
-            val step = if (jumped || motion.reducedMotion) {
+            val step = if (motion.reducedMotion) {
                 velocity[0] = 0f
                 delta
             } else {
+                // Smooth Apple Music spring glide (critically damped so it eases gently into focus)
                 velocity[0] += (FOLLOW_OMEGA * FOLLOW_OMEGA * delta - 2f * FOLLOW_OMEGA * velocity[0]) * seconds
                 velocity[0] * seconds
             }
-            if (abs(delta) <= 0.5f) jumped = false
             var resting = abs(delta) <= 0.5f && abs(velocity[0]) < REST_SPEED
             if (!resting) {
                 val blocked = abs(step) > 0.5f && abs(list.scrollBy(step)) < 0.01f
@@ -241,10 +284,11 @@ internal fun LyricsStage(
     val openLabel = stringResource(R.string.feature_player_open_lyrics)
     val tapInteraction = remember { MutableInteractionSource() }
 
-    // Smoothly fade inactive blur out when the user is manually scrolling
-    val blurFactor by animateFloatAsState(
-        targetValue = if (synced && !dragged) 1f else 0f,
-        animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 260f),
+    // Smoothly fade Apple Music depth-of-field blur out while browsing, and restore on auto-follow.
+    // Stored as State<Float> so reading it inside graphicsLayer causes ZERO recompositions!
+    val blurFactorState = animateFloatAsState(
+        targetValue = if (synced && liquidGlassEnabled && !manualBrowsing && !dragged) 1f else 0f,
+        animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.86f, stiffness = 260f),
         label = "lyricsBlurFactor",
     )
 
@@ -304,13 +348,13 @@ internal fun LyricsStage(
                         },
                         label = "lyricDistance",
                     )
-                    // Expressive Apple Music focus pop + upward float whenever a line becomes active
-                    val activeFocus by animateFloatAsState(
+                    // Expressive Apple Music living shrink/expand focus pop + upward float
+                    val activeFocusState = animateFloatAsState(
                         targetValue = if (isActiveLine) 1f else 0f,
                         animationSpec = if (motion.reducedMotion) {
                             snap()
                         } else {
-                            spring(dampingRatio = 0.68f, stiffness = 240f)
+                            spring(dampingRatio = 0.66f, stiffness = 250f)
                         },
                         label = "lyricFocusPop",
                     )
@@ -332,31 +376,32 @@ internal fun LyricsStage(
                             .graphicsLayer {
                                 val open = currentExpand()
                                 val dist = distance.value
+                                val focus = activeFocusState.value
+                                val blurAmt = blurFactorState.value
                                 val look = lineLook(dist, open, synced)
                                 val baseScale = look.sizeSp / lineLook(0, open, synced).sizeSp
-                                // Subtle extra pop when the line activates so line transitions feel alive
-                                val popScale = baseScale * (1f + activeFocus * 0.03f)
-                                alpha = look.alpha
+                                // Active line swells gently while inactive lines shrink cleanly (Apple Music physics)
+                                val popScale = baseScale * (0.97f + focus * 0.065f)
+                                alpha = if (manualBrowsing && synced) {
+                                    lerp(look.alpha, 0.88f, 1f - blurAmt)
+                                } else {
+                                    look.alpha
+                                }
                                 scaleX = popScale
                                 scaleY = popScale
-                                translationY = -liftPx * activeFocus
+                                translationY = -liftPx * focus
                                 transformOrigin = TransformOrigin(lerp(0.5f, 0f, open), 0.5f)
-                                // Progressive subtle Apple Music depth-of-field blur on inactive lines (API 31+)
-                                if (synced && blurFactor > 0.02f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                // Zero-allocation cached Apple Music progressive depth-of-field blur
+                                renderEffect = if (synced && blurAmt > 0.02f) {
                                     val absDist = abs(dist)
-                                    val blurDp = if (absDist <= 0.30f) 0f else ((absDist - 0.30f) * 1.8f).coerceAtMost(5.2f)
-                                    val blurPx = blurDp * density * blurFactor
-                                    renderEffect = if (blurPx > 0.6f) {
-                                        BlurEffect(
-                                            radiusX = blurPx,
-                                            radiusY = blurPx,
-                                            edgeTreatment = TileMode.Decal,
-                                        )
+                                    val blurDp = if (absDist <= 0.28f) {
+                                        0f
                                     } else {
-                                        null
+                                        ((absDist - 0.28f) * 1.85f).coerceAtMost(5.2f) * blurAmt
                                     }
+                                    blurCache.forDp(blurDp)
                                 } else {
-                                    renderEffect = null
+                                    null
                                 }
                             }
                             .centredLines(layout = { textLayout[0] }, amount = { 1f - currentExpand() })
@@ -366,7 +411,11 @@ internal fun LyricsStage(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                         role = Role.Button,
-                                    ) { onSeek(start) }
+                                    ) {
+                                        manualBrowsing = false
+                                        onSeek(start)
+                                        resumeTrigger++
+                                    }
                                 } else {
                                     Modifier
                                 },
@@ -398,11 +447,12 @@ private fun Modifier.centredLines(layout: () -> TextLayoutResult?, amount: () ->
     }
     val last = result.lineCount - 1
     for (line in 0..last) {
-        val shift = (size.width - (result.getLineRight(line) - result.getLineLeft(line))) / 2f * centred
-        val top = if (line == 0) -size.height else result.getLineTop(line)
-        val bottom = if (line == last) 2 * size.height else result.getLineBottom(line)
-        clipRect(left = -size.width, top = top, right = 2 * size.width, bottom = bottom) {
-            translate(left = shift) { this@drawWithContent.drawContent() }
+        val top = if (line == 0) 0f else result.getLineTop(line)
+        val bottom = if (line == last) size.height else result.getLineBottom(line)
+        val lineWidth = result.getLineRight(line) - result.getLineLeft(line)
+        val shift = (size.width - lineWidth) / 2f - result.getLineLeft(line)
+        clipRect(0f, top, size.width, bottom) {
+            translate(left = shift * centred) { this@drawWithContent.drawContent() }
         }
     }
 }
@@ -438,11 +488,11 @@ private const val FULL_OTHER_SP = 25.5f
 private const val LIST_FOCUS = 0.30f
 private const val PLAIN_TOP = 0.05f
 private const val PLAIN_BOTTOM = 0.4f
-private const val FOLLOW_PAUSE_MS = 3_000L
+private const val FOLLOW_PAUSE_MS = 1_800L
 private const val LIVE_TICK_MS = 50L
 private const val LEAD_MS = 200L
-private const val FOLLOW_OMEGA = 12f
-private const val REST_SPEED = 8f
+private const val FOLLOW_OMEGA = 10.5f
+private const val REST_SPEED = 6f
 private const val FRAME_S = 0.016f
 private const val SETTLE_MS = 300L
 private const val BREAK = "♪"

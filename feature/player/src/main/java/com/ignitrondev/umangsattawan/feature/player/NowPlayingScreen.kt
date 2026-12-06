@@ -88,6 +88,7 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSlider
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlowingArtwork
+import com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled
 import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetOrbitalLoader
 import com.ignitrondev.umangsattawan.core.designsystem.component.prefetchArtworkAndWash
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
@@ -126,7 +127,7 @@ fun NowPlayingScreen(
     onCollapse: () -> Unit,
     onOpenArtist: (String) -> Unit = {},
     modifier: Modifier = Modifier,
-    artworkModifier: Modifier = Modifier,
+    artworkModifier: @Composable (renderInOverlay: Boolean) -> Modifier = { Modifier },
     revealModifier: Modifier = Modifier,
     viewModel: NowPlayingViewModel = hiltViewModel(),
 ) {
@@ -191,8 +192,9 @@ fun NowPlayingScreen(
         }
     }
 
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
     val morphSpec: FiniteAnimationSpec<Float> =
-        if (motion.reducedMotion) snap() else spring(dampingRatio = 0.86f, stiffness = 260f)
+        if (motion.reducedMotion) snap() else spring(dampingRatio = 0.84f, stiffness = 310f)
     val lyricsProgressState = animateFloatAsState(
         targetValue = if (showingLyrics) 1f else 0f,
         animationSpec = morphSpec,
@@ -204,16 +206,23 @@ fun NowPlayingScreen(
     val showArtwork by remember { derivedStateOf { lyricsProgress() < 0.98f } }
     val showLyricsStage by remember(lyrics) { derivedStateOf { lyrics != null && lyricsProgress() > 0.01f } }
 
+    // Authentic Apple Music bouncy cover-art shrink on pause / expand on play.
+    // Applied directly to the artwork layout size so the mini-player -> Now Playing shared
+    // element lands at the exact paused or playing size with ZERO post-transition jump.
     val playArtScale by animateFloatAsState(
-        targetValue = if (state.isPlaying) 1f else 0.94f,
-        animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (state.isPlaying) 1f else 0.90f,
+        animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.64f, stiffness = 340f),
         label = "playerArtBreathScale",
     )
+    // Drop shared artwork out of the SharedTransitionLayout overlay immediately whenever any
+    // popup, sheet, lyrics, or landscape mode opens so artwork blurs cleanly behind them instead
+    // of floating on top during an in-flight open transition.
+    val overlayBlockingArtwork = moreOpen || queueOpen || showingLyrics || studyModeOpen || sharing
 
-    // Smooth real blur behind Queue & More glass popups on Android 12+
+    // Smooth iOS frosted backdrop blur behind Queue & More glass popups on Android 12+
     val overlayBlurDp by animateDpAsState(
-        targetValue = if (moreOpen || queueOpen) 18.dp else 0.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if ((moreOpen || queueOpen) && liquidGlassEnabled) 18.dp else 0.dp,
+        animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 360f),
         label = "popupBackdropBlur",
     )
 
@@ -311,7 +320,7 @@ fun NowPlayingScreen(
                                     .graphicsLayer {
                                         val p = lyricsProgress()
                                         alpha = (1f - p * 1.4f).coerceIn(0f, 1f)
-                                        val scale = playArtScale * (1f - p * 0.16f)
+                                        val scale = 1f - p * 0.16f
                                         scaleX = scale
                                         scaleY = scale
                                         translationY = -slideOffsetPx * p
@@ -319,6 +328,7 @@ fun NowPlayingScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 val artSide = minOf(maxWidth * 0.80f, maxHeight * 0.86f, 344.dp)
+                                val targetArtSide = (artSide * playArtScale).coerceAtLeast(48.dp)
                                 val artShape = remember { RoundedCornerShape(18.dp) }
                                 if (artSide > 48.dp) {
                                     // Keep GlowingArtwork continuously mounted across song switches so it
@@ -327,7 +337,7 @@ fun NowPlayingScreen(
                                         uri = track.artworkUri,
                                         contentDescription = stringResource(R.string.feature_player_artwork),
                                         shape = artShape,
-                                        modifier = artworkModifier.size(artSide),
+                                        modifier = artworkModifier(!overlayBlockingArtwork).size(targetArtSide),
                                     )
                                 }
                             }

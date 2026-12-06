@@ -37,26 +37,49 @@ private val LocalInsideGlass = staticCompositionLocalOf { false }
 /** True Dark Liquid Glass base color (never milky white). */
 val DarkLiquidGlassFill: Color = Color(0xFF121216).copy(alpha = 0.55f)
 
-/** Crisp 3-stop prism rim gradient (0.22 -> 0.04 -> 0.12 white) for dark liquid glass surfaces. */
+/** Crisp 3-stop prism rim gradient (0.24 -> 0.05 -> 0.14 white) for dark liquid glass surfaces. */
 val DarkLiquidGlassPrismBorder: Brush = Brush.linearGradient(
     colors = listOf(
-        Color.White.copy(alpha = 0.22f),
-        Color.White.copy(alpha = 0.04f),
-        Color.White.copy(alpha = 0.12f),
+        Color.White.copy(alpha = 0.24f),
+        Color.White.copy(alpha = 0.05f),
+        Color.White.copy(alpha = 0.14f),
     ),
+)
+
+/** Cached single-pass vertical specular gradients used when Liquid Glass refraction is OFF. */
+private val FloatingDarkGlassBrush: Brush = Brush.verticalGradient(
+    0.0f to Color(0xFF1D1D24).copy(alpha = 0.90f),
+    0.35f to Color(0xFF131318).copy(alpha = 0.86f),
+    1.0f to Color(0xFF0C0C10).copy(alpha = 0.92f),
+)
+
+private val StandardDarkGlassBrush: Brush = Brush.verticalGradient(
+    0.0f to Color(0xFF1B1B22).copy(alpha = 0.78f),
+    0.5f to Color(0xFF131318).copy(alpha = 0.72f),
+    1.0f to Color(0xFF0E0E13).copy(alpha = 0.78f),
+)
+
+private val NestedDarkGlassBrush: Brush = Brush.verticalGradient(
+    0.0f to Color(0xFF22222A).copy(alpha = 0.56f),
+    1.0f to Color(0xFF14141A).copy(alpha = 0.50f),
+)
+
+private val DarkIndicatorBrush: Brush = Brush.verticalGradient(
+    0.0f to Color.White.copy(alpha = 0.18f),
+    0.5f to Color.White.copy(alpha = 0.11f),
+    1.0f to Color.White.copy(alpha = 0.08f),
 )
 
 /**
  * True Dark Liquid Glass modifier for player controls, action pills, and translucent containers:
- * - Dark translucent tint (`#121216` @ 55% alpha, never washed-out chalky white)
- * - Crisp `0.8.dp` linear-gradient prism rim (`0.22 -> 0.04 -> 0.12` white)
- * - GPU-cached offscreen compositing strategy for 120Hz smoothness
+ * - Dark translucent tint (`#121216`, never washed-out chalky white)
+ * - Crisp `0.8.dp` linear-gradient prism rim (`0.24 -> 0.05 -> 0.14` white)
+ * - Single-pass GPU fill with zero offscreen FBO allocation
  */
 fun Modifier.darkLiquidGlass(
     shape: Shape = RoundedCornerShape(20.dp),
-    fillAlpha: Float = 0.55f,
+    fillAlpha: Float = 0.58f,
 ): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .clip(shape)
     .background(Color(0xFF121216).copy(alpha = fillAlpha), shape)
     .border(width = PrismBorderWidth, brush = DarkLiquidGlassPrismBorder, shape = shape)
@@ -68,17 +91,15 @@ enum class GlassStyle {
 
     /**
      * Floating chrome (mini player, navigation bar, player action pills): crisp lens refraction
-     * over a True Dark Liquid Glass translucent fill with a subtle 0.8dp prism rim.
+     * when Liquid Glass is enabled, or specular obsidian glass in performance mode.
      */
     Floating,
 }
 
 /**
- * The base Liquid Glass material (spec section 8.2). Every glass component is built on it.
- *
- * Uses True Dark Liquid Glass in dark mode (`#121216` @ 0.55 alpha + `0.8.dp` prism gradient rim)
- * and GPU offscreen compositing (`CompositingStrategy.Offscreen`) so live blur/refraction stays
- * locked at 120Hz without washed-out milky fills.
+ * Base Liquid Glass material. Switches live between real-time refractive Liquid Glass
+ * (when [LocalLiquidGlassEnabled] is ON and a backdrop is active) and zero-overhead single-pass
+ * specular obsidian glass (when OFF).
  */
 @Composable
 fun GlassSurface(
@@ -89,13 +110,20 @@ fun GlassSurface(
 ) {
     val colors = AuralisTheme.colors
     val floating = style == GlassStyle.Floating
-    val backdrop = LocalGlassBackdrop.current
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val backdrop = if (liquidGlassEnabled) LocalGlassBackdrop.current else null
     val nested = LocalInsideGlass.current
 
     val material = when {
         nested -> Modifier
             .clip(shape)
-            .background(if (colors.isDark) Color(0xFF121216).copy(alpha = 0.48f) else colors.selection)
+            .background(
+                if (colors.isDark) NestedDarkGlassBrush
+                else remember(colors.selection) {
+                    Brush.verticalGradient(listOf(colors.selection.copy(alpha = 0.90f), colors.selection.copy(alpha = 0.78f)))
+                },
+                shape,
+            )
         backdrop != null -> {
             val tint = remember(colors, floating) { glassTint(colors, floating) }
             val highlight = remember(colors, floating) { if (floating) edgeLightHighlight(colors) else FlatRim }
@@ -120,17 +148,23 @@ fun GlassSurface(
                 .clip(shape)
         }
         else -> {
-            val fallbackFill = if (colors.isDark) {
-                DarkLiquidGlassFill
-            } else if (floating) {
-                colors.surfaceGlassFallback.copy(alpha = 0.88f)
+            val fillBrush = if (colors.isDark) {
+                if (floating) FloatingDarkGlassBrush else StandardDarkGlassBrush
             } else {
-                colors.surfaceGlassFallback
+                remember(colors.surfaceGlassFallback, floating) {
+                    val topAlpha = if (floating) 0.94f else 0.88f
+                    val botAlpha = if (floating) 0.88f else 0.82f
+                    Brush.verticalGradient(
+                        listOf(
+                            colors.surfaceGlassFallback.copy(alpha = topAlpha),
+                            colors.surfaceGlassFallback.copy(alpha = botAlpha),
+                        ),
+                    )
+                }
             }
             Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .clip(shape)
-                .background(fallbackFill)
+                .background(brush = fillBrush, shape = shape)
         }
     }
 
@@ -158,10 +192,6 @@ fun GlassSurface(
     }
 }
 
-/**
- * Tint drawn over the blurred backdrop. In dark mode uses True Dark Liquid Glass (`#121216` @ 55%)
- * so controls and pills never look chalky or milky white over bright artwork.
- */
 private fun glassTint(colors: AuralisColors, floating: Boolean): Color =
     if (colors.isDark) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -179,14 +209,12 @@ private fun glassTint(colors: AuralisColors, floating: Boolean): Color =
         colors.surfaceGlassFallback
     }
 
-/** Subtle directional top-left rim light without milky glow. */
 private fun edgeLightHighlight(colors: AuralisColors) = Highlight(
     width = 1.dp,
     alpha = colors.edgeLight.alpha,
     style = HighlightStyle.Default(color = colors.edgeLight.copy(alpha = 1f), angle = EdgeLightAngle, falloff = EdgeLightFalloff),
 )
 
-/** Minimal rim light for standard dark glass. */
 private val FlatRim = Highlight(width = 0.8.dp, alpha = 0.14f, style = HighlightStyle.Plain())
 
 private val PrismBorderWidth = 0.8.dp
@@ -198,10 +226,8 @@ private val GlassLensHeight = 14.dp
 private val GlassLensAmount = 26.dp
 
 /**
- * A small glass lens, used to mark the selected item inside a glass bar. It refracts the content
- * behind the bar, so selection reads as a crisp dark prism lens rather than a milky white fill.
- *
- * @param alpha Opacity, so the lens can fade in and out without animating the blur.
+ * Selection pill inside glass bars. Uses live lens refraction when Liquid Glass is enabled,
+ * or single-pass GPU specular obsidian fill when disabled.
  */
 @Composable
 internal fun GlassIndicator(
@@ -210,21 +236,19 @@ internal fun GlassIndicator(
     shape: RoundedCornerShape = AuralisTheme.shapes.capsule,
 ) {
     val colors = AuralisTheme.colors
-    val backdrop = LocalGlassBackdrop.current
+    val backdrop = if (LocalLiquidGlassEnabled.current) LocalGlassBackdrop.current else null
     if (backdrop == null) {
         Box(
             modifier
-                .graphicsLayer {
-                    this.alpha = alpha()
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
+                .graphicsLayer { this.alpha = alpha() }
                 .clip(shape)
-                .background(colors.selection)
                 .then(
                     if (colors.isDark) {
-                        Modifier.border(PrismBorderWidth, DarkLiquidGlassPrismBorder, shape)
-                    } else {
                         Modifier
+                            .background(DarkIndicatorBrush, shape)
+                            .border(PrismBorderWidth, DarkLiquidGlassPrismBorder, shape)
+                    } else {
+                        Modifier.background(colors.selection, shape)
                     },
                 ),
         )

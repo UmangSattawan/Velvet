@@ -61,6 +61,7 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.GlassButton
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
+import com.ignitrondev.umangsattawan.core.designsystem.motion.pressScale
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
 import com.ignitrondev.umangsattawan.core.ui.formatDuration
 import com.ignitrondev.umangsattawan.domain.model.ArtistRef
@@ -105,18 +106,18 @@ internal fun QueueOverlaySheet(
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(
-            animationSpec = spring(dampingRatio = 0.80f, stiffness = 320f),
+            animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
         ) { it } +
             scaleIn(
-                initialScale = 0.94f,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+                initialScale = 0.92f,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
             ) +
-            fadeIn(spring(stiffness = Spring.StiffnessMediumLow)),
+            fadeIn(spring(dampingRatio = 0.90f, stiffness = 420f)),
         exit = slideOutVertically(
-            animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+            animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f),
         ) { it } +
-            scaleOut(targetScale = 0.96f) +
-            fadeOut(spring(stiffness = Spring.StiffnessMedium)),
+            scaleOut(targetScale = 0.94f, animationSpec = spring(stiffness = 460f)) +
+            fadeOut(spring(stiffness = 460f)),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(
@@ -221,15 +222,21 @@ private fun QueueTrackRow(
     val colors = AuralisTheme.colors
     val spacing = AuralisTheme.spacing
     val rowShape = AuralisTheme.shapes.medium
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(interactionSource)
             .clip(rowShape)
             .background(if (isCurrent) Color.White.copy(alpha = 0.08f) else Color.Transparent)
             .then(
                 if (isCurrent) Modifier.border(0.8.dp, DarkLiquidGlassPrismBorder, rowShape) else Modifier,
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = spacing.sm, vertical = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.md),
@@ -324,13 +331,16 @@ internal fun TrackDetailsGlassPopup(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+        enter = fadeIn(spring(dampingRatio = 0.88f, stiffness = 420f)) +
             scaleIn(
-                initialScale = 0.88f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+                initialScale = 0.86f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
             ),
-        exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-            scaleOut(targetScale = 0.92f),
+        exit = fadeOut(spring(stiffness = 460f)) +
+            scaleOut(
+                targetScale = 0.90f,
+                animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f),
+            ),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(
@@ -455,13 +465,18 @@ internal fun TrackDetailsGlassPopup(
                     if (track.artists.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             track.artists.forEach { artist ->
+                                val artistInteraction = remember { MutableInteractionSource() }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .pressScale(artistInteraction)
                                         .clip(AuralisTheme.shapes.medium)
                                         .background(Color.White.copy(alpha = 0.06f))
                                         .border(0.8.dp, DarkLiquidGlassPrismBorder, AuralisTheme.shapes.medium)
-                                        .clickable {
+                                        .clickable(
+                                            interactionSource = artistInteraction,
+                                            indication = null,
+                                        ) {
                                             onDismiss()
                                             onArtistClick(artist)
                                         }

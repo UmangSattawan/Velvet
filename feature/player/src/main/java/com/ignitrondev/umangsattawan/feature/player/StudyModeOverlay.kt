@@ -34,6 +34,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -994,14 +995,29 @@ private fun StudyFlowingLyricsStage(
     }
 
     val listState = remember(effectiveLyrics) { LazyListState() }
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+    val scrollInProgress by remember { derivedStateOf { listState.isScrollInProgress } }
+    var manualBrowsing by remember(effectiveLyrics) { mutableStateOf(false) }
+    var resumeTrigger by remember(effectiveLyrics) { mutableIntStateOf(0) }
     var didInitialSnap by remember(effectiveLyrics) { mutableStateOf(false) }
     val velocity = remember(effectiveLyrics) { FloatArray(1) }
+    val liquidGlassEnabled = com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled.current
+    val blurCache = rememberQuantizedBlurCache()
 
-    // Smoothly glide the active lyric line into the upper-middle focus zone so upcoming lines rise
-    // from below and sung lines fade away at the top.
-    LaunchedEffect(effectiveLyrics, activeIndex) {
+    LaunchedEffect(dragged, scrollInProgress) {
+        if (dragged) {
+            manualBrowsing = true
+        } else if (manualBrowsing && !scrollInProgress) {
+            delay(1_800L)
+            manualBrowsing = false
+            resumeTrigger++
+        }
+    }
+
+    // Smoothly glide the active lyric line into focus; returns with animation after manual scroll.
+    LaunchedEffect(effectiveLyrics, activeIndex, resumeTrigger, manualBrowsing) {
+        if (manualBrowsing) return@LaunchedEffect
         val target = activeIndex.coerceIn(0, (effectiveLyrics.lines.size - 1).coerceAtLeast(0))
-        var jumped = !didInitialSnap
         if (!didInitialSnap) {
             didInitialSnap = true
             listState.scrollToItem(target)
@@ -1010,26 +1026,31 @@ private fun StudyFlowingLyricsStage(
         var calmSince = 0L
         while (true) {
             val frame = withFrameNanos { it }
+            if (dragged || manualBrowsing) {
+                velocity[0] = 0f
+                return@LaunchedEffect
+            }
             val seconds = if (lastFrame == 0L) 0.016f else ((frame - lastFrame) / 1_000_000_000f).coerceAtMost(0.032f)
             lastFrame = frame
             val info = listState.layoutInfo
             val item = info.visibleItemsInfo.firstOrNull { it.index == target }
             if (item == null) {
-                listState.scrollToItem(target)
-                jumped = true
+                val viewportHeight = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
+                val targetOffset = -(viewportHeight * STUDY_LYRICS_FOCUS * 0.65f).toInt()
                 velocity[0] = 0f
+                listState.animateScrollToItem(index = target, scrollOffset = targetOffset)
+                lastFrame = 0L
                 continue
             }
             val delta = focusDelta(item.offset, item.size, info.viewportStartOffset, info.viewportEndOffset, STUDY_LYRICS_FOCUS)
-            val step = if (jumped || motion.reducedMotion) {
+            val step = if (motion.reducedMotion) {
                 velocity[0] = 0f
                 delta
             } else {
-                velocity[0] += (144f * delta - 24f * velocity[0]) * seconds
+                velocity[0] += (115f * delta - 21.5f * velocity[0]) * seconds
                 velocity[0] * seconds
             }
-            if (abs(delta) <= 0.5f) jumped = false
-            var resting = abs(delta) <= 0.5f && abs(velocity[0]) < 8f
+            var resting = abs(delta) <= 0.5f && abs(velocity[0]) < 6f
             if (!resting) {
                 val blocked = abs(step) > 0.5f && abs(listState.scrollBy(step)) < 0.01f
                 if (blocked) {
@@ -1049,8 +1070,13 @@ private fun StudyFlowingLyricsStage(
     val density = LocalDensity.current
     val topFadePx = with(density) { 26.dp.toPx() }
     val bottomFadePx = with(density) { 34.dp.toPx() }
-    val liftPx = with(density) { 3.dp.toPx() }
+    val liftPx = with(density) { 3.5.dp.toPx() }
     val tapInteraction = remember { MutableInteractionSource() }
+    val blurFactorState = animateFloatAsState(
+        targetValue = if (liquidGlassEnabled && !manualBrowsing && !dragged) 1f else 0f,
+        animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.86f, stiffness = 260f),
+        label = "studyLyricsBlurFactor",
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -1064,7 +1090,7 @@ private fun StudyFlowingLyricsStage(
         val stageHeight = maxHeight
         LazyColumn(
             state = listState,
-            userScrollEnabled = false,
+            userScrollEnabled = true,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = stageHeight * STUDY_LYRICS_FOCUS,
@@ -1078,14 +1104,14 @@ private fun StudyFlowingLyricsStage(
                 contentType = { _, _ -> "study_lyric_line" },
             ) { index, line ->
                 val isActive = index == activeIndex
-                val distance by animateFloatAsState(
+                val distanceState = animateFloatAsState(
                     targetValue = (index - activeIndex).toFloat(),
-                    animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 220f),
+                    animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 240f),
                     label = "studyLyricDist",
                 )
-                val activeFocus by animateFloatAsState(
+                val activeFocusState = animateFloatAsState(
                     targetValue = if (isActive) 1f else 0f,
-                    animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.70f, stiffness = 240f),
+                    animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.66f, stiffness = 250f),
                     label = "studyLyricFocus",
                 )
 
@@ -1102,30 +1128,35 @@ private fun StudyFlowingLyricsStage(
                         .fillMaxWidth()
                         .padding(vertical = 1.dp)
                         .graphicsLayer {
-                            val absDist = abs(distance)
+                            val dist = distanceState.value
+                            val focus = activeFocusState.value
+                            val blurAmt = blurFactorState.value
+                            val absDist = abs(dist)
                             val targetAlpha = when {
                                 absDist < 0.25f -> 1f
-                                distance < 0f -> (0.28f - (absDist - 1f).coerceAtLeast(0f) * 0.14f).coerceIn(0.06f, 0.30f)
+                                dist < 0f -> (0.28f - (absDist - 1f).coerceAtLeast(0f) * 0.14f).coerceIn(0.06f, 0.30f)
                                 else -> (0.58f - (absDist - 1f).coerceAtLeast(0f) * 0.16f).coerceIn(0.14f, 0.58f)
                             }
-                            val scale = (0.86f + activeFocus * 0.14f).coerceIn(0.84f, 1.02f)
-                            alpha = targetAlpha
+                            val shrinkPenalty = ((absDist - 1f).coerceAtLeast(0f) * 0.03f).coerceAtMost(0.08f)
+                            val scale = (0.85f - shrinkPenalty + focus * 0.18f).coerceIn(0.78f, 1.04f)
+                            alpha = if (manualBrowsing) {
+                                targetAlpha + (0.88f - targetAlpha) * (1f - blurAmt)
+                            } else {
+                                targetAlpha
+                            }
                             scaleX = scale
                             scaleY = scale
-                            translationY = -liftPx * activeFocus
+                            translationY = -liftPx * focus
                             transformOrigin = TransformOrigin(0f, 0.5f)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                val blurDp = if (absDist <= 0.35f) 0f else ((absDist - 0.35f) * 1.4f).coerceAtMost(3.8f)
-                                val blurPx = blurDp * this.density
-                                renderEffect = if (blurPx > 0.5f) {
-                                    BlurEffect(
-                                        radiusX = blurPx,
-                                        radiusY = blurPx,
-                                        edgeTreatment = TileMode.Decal,
-                                    )
+                            renderEffect = if (blurAmt > 0.02f) {
+                                val blurDp = if (absDist <= 0.30f) {
+                                    0f
                                 } else {
-                                    null
+                                    ((absDist - 0.30f) * 1.55f).coerceAtMost(4.2f) * blurAmt
                                 }
+                                blurCache.forDp(blurDp)
+                            } else {
+                                null
                             }
                         },
                 )

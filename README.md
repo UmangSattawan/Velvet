@@ -68,18 +68,28 @@
   </tr>
 </table>
 
+## What's New in v1.0.3
+
+- **Ultra-Compact Release APK (~3.7 MB)** — Full R8 optimization, resource shrinking, locale trimming, and ART Baseline Profile keep the install size tiny and startup lightning-fast.
+- **120Hz / 144Hz Butter-Smooth Performance** — Eliminated per-frame recompositions, heavy full-screen blur stalls, and dropped frames with crisp GPU spring transitions across tabs, detail pages, shelves, and Now Playing.
+- **Instant Cold-Start Home Cache** — Persisted home snapshot renders your feed immediately on launch while refreshing fresh recommendations silently in the background.
+- **Appearance Toggle: Liquid Glass / Performance Glass** — Switch live in **Settings → Appearance** between Velvet's signature real-time refractive Liquid Glass and zero-overhead Performance Obsidian Glass.
+- **Landscape Study Mode & Player Polish** — Unboxed fading synced lyrics, smooth in/out control transitions, and zero layout jitter across portrait and landscape modes.
+
 ## Download
 
-Get the latest release directly from **[GitHub Releases](https://github.com/UmangSattawan/Velvet/releases/latest)**:
+Get the latest **v1.0.3** release directly from **[GitHub Releases](https://github.com/UmangSattawan/Velvet/releases/latest)**:
 
+- **Latest Version:** `v1.0.3` (~3.7 MB optimized APK)
 - **Minimum OS:** Android 8.0 (API 26) or newer
-- **Install:** Download the latest APK from Releases and allow installation from your browser or file manager if prompted.
+- **Install:** Download the latest release APK from Releases and allow installation from your browser or file manager if prompted.
 
 ## Features
 
-- **Liquid Glass Interface** — True dark monochrome surfaces, refractive floating navigation chrome, and smooth ambient artwork washes.
+- **Toggleable Liquid Glass Interface** — True dark monochrome surfaces with real-time refractive floating navigation chrome, plus a live **Settings → Appearance** toggle to switch to Performance Obsidian Glass anytime.
+- **120Hz / 144Hz Native Motion** — High-refresh-rate display unlocking, GPU-only spring navigation transitions, elastic pill physics, and zero-jank scrolling.
 - **Full-Screen Landscape Study Mode** — Dedicated landscape study companion with live clock & date, glowing album poster, auto-hiding Liquid Glass transport deck, and optional unboxed flowing synced lyrics.
-- **Home Discovery & Mood Filters** — Personalized picks, recommendation carousels, mood chips, and native pull-to-refresh.
+- **Instant Home Discovery & Mood Filters** — Cold-start snapshot caching, personalized picks, dynamic recommendation carousels, mood chips, and native pull-to-refresh.
 - **Instant Search & Autocomplete** — Live YouTube Music search suggestions, unified results (Top Result, Songs, Artists, Albums, Playlists), and local search history.
 - **Library & Account Sync** — Access Liked Music, saved albums, playlists, and listening history when signed in with your Google account.
 - **Now Playing & Synced Lyrics** — Ambient artwork stage, queue management, track audio inspection, and line-synced / static lyrics.
@@ -88,11 +98,12 @@ Get the latest release directly from **[GitHub Releases](https://github.com/Uman
 
 ## Tech Stack
 
-- **UI:** Jetpack Compose, Material 3, [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (Liquid Glass)
+- **UI:** Jetpack Compose, Material 3, [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (Toggleable Liquid Glass)
 - **Architecture:** Clean Multi-Module MVVM + Unidirectional StateFlow
 - **DI & Async:** Dagger / Hilt, Kotlin Coroutines & Flow
 - **Media & Networking:** AndroidX Media3 (ExoPlayer & MediaSession), Ktor, Coil 3, InnerTubeX
 - **Persistence:** Room Database (queues & search history), AES-GCM Keystore `SessionVault`
+- **Optimization:** R8 Full Mode, Resource Shrinking, ART Baseline Profile
 
 ## Project Structure
 
@@ -101,17 +112,17 @@ Get the latest release directly from **[GitHub Releases](https://github.com/Uman
 | `:app` | Application entry point, navigation host, floating chrome, and DI bindings |
 | `:core:auth` | Google sign-in WebView flow and AES-GCM encrypted local session vault |
 | `:core:database` | Room database for search history and persisted playback queues |
-| `:core:designsystem` | Monochrome Liquid Glass components, typography, shapes, spacing, and motion tokens |
+| `:core:designsystem` | Monochrome Liquid Glass / Obsidian Glass components, appearance preferences, typography, shapes, spacing, and 144Hz motion tokens |
 | `:core:share` | Share sheet and link generation for tracks, albums, artists, and playlists |
 | `:core:ui` | Shared catalog cards, rows, carousels, and screen state views |
-| `:data` | Repositories coordinating catalog, library, lyrics, and local storage |
+| `:data` | Repositories coordinating catalog, instant home cache, library, lyrics, and local storage |
 | `:domain` | Pure Kotlin domain models, player state contracts, and repository interfaces |
 | `:feature:home` | Home feed, mood filtering, and personalized recommendations |
 | `:feature:search` | Search bar, autocomplete suggestions, results feed, and recent searches |
 | `:feature:library` | Signed-in library collections, Liked Music, and listening history |
 | `:feature:browse` | Artist, album, and playlist detail screens |
-| `:feature:player` | Now Playing screen, queue sheet, track details, and lyrics stage |
-| `:feature:settings` | Account & Premium status card, community links, About, and UPI support |
+| `:feature:player` | Now Playing screen, Study Mode, queue sheet, track details, and lyrics stage |
+| `:feature:settings` | Appearance toggle, Account & Premium status card, community links, About, and UPI support |
 | `:playback` | Media3 `MediaSessionService`, stream resolution, and media notifications |
 | `:provider:api` | Provider-agnostic streaming, catalog, lyrics, and session interfaces |
 | `:provider:youtube` | YouTube Music InnerTube client implementation and stream parsers |
@@ -132,6 +143,9 @@ Get the latest release directly from **[GitHub Releases](https://github.com/Uman
 git clone https://github.com/UmangSattawan/Velvet.git
 cd Velvet
 
+# Build optimized release APK (~3.7 MB)
+./gradlew :app:assembleRelease
+
 # Build debug APK
 ./gradlew :app:assembleDebug
 
@@ -139,7 +153,7 @@ cd Velvet
 ./gradlew :domain:test :provider:youtube:test
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+The release APK is generated at `app/build/outputs/apk/release/app-release.apk`.
 
 ## Privacy & Security
 

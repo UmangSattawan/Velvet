@@ -130,25 +130,65 @@ class HomeViewModel @Inject constructor(
      */
     private fun observeAuthChanges() {
         viewModelScope.launch {
-            var hasLoadedOnce = false
+            var lastSignedIn: Boolean? = null
+            var lastHandle: String? = null
             auth.state
                 .filter { it !is AuthState.Restoring }
-                .map { state ->
-                    when (state) {
-                        is AuthState.SignedIn -> "in:${state.name}:${state.handle.orEmpty()}"
-                        else -> "out"
+                .collect { state ->
+                    val nowSignedIn = state is AuthState.SignedIn
+                    val nowHandle = (state as? AuthState.SignedIn)?.handle?.takeIf { it.isNotBlank() }
+
+                    val prevSignedIn = lastSignedIn
+                    if (prevSignedIn == null) {
+                        // First emission after startup: show instant disk snapshot if available, then refresh silently.
+                        lastSignedIn = nowSignedIn
+                        lastHandle = nowHandle
+                        loadInitialWithInstantCache()
+                        return@collect
                     }
-                }
-                .distinctUntilChanged()
-                .collect {
-                    val isAccountSwitch = hasLoadedOnce
-                    hasLoadedOnce = true
-                    if (isAccountSwitch) {
+
+                    val switchedBucket = prevSignedIn != nowSignedIn
+                    val switchedAccount = nowSignedIn &&
+                        lastHandle != null &&
+                        nowHandle != null &&
+                        lastHandle != nowHandle
+
+                    lastSignedIn = nowSignedIn
+                    if (nowHandle != null) lastHandle = nowHandle else if (!nowSignedIn) lastHandle = null
+
+                    if (switchedBucket || switchedAccount) {
                         selectedMood.value = null
                         moods.value = emptyList()
+                        load(forceRefresh = true)
                     }
-                    load(forceRefresh = isAccountSwitch)
                 }
+        }
+    }
+
+    private fun loadInitialWithInstantCache() {
+        loading?.cancel()
+        loadingMoreJob?.cancel()
+        pagination.update { it.copy(isLoadingMore = false) }
+        loading = viewModelScope.launch {
+            val cached = runCatching { catalog.cachedHome() }.getOrNull()
+            if (cached != null && cached.sections.isNotEmpty()) {
+                feed.value = CatalogUiState.Content(cached)
+                if (cached.moods.isNotEmpty()) {
+                    moods.value = cached.moods
+                }
+            } else if (feed.value !is CatalogUiState.Content) {
+                feed.value = CatalogUiState.Loading
+            }
+
+            val result = catalogState { catalog.home(null) }
+            if (result is CatalogUiState.Content && result.data.sections.isNotEmpty()) {
+                feed.value = result
+                if (result.data.moods.isNotEmpty()) {
+                    moods.value = result.data.moods
+                }
+            } else if (feed.value !is CatalogUiState.Content) {
+                feed.value = result
+            }
         }
     }
 

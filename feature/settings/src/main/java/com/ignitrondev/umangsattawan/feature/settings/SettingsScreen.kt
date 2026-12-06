@@ -22,8 +22,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +63,7 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
 import com.ignitrondev.umangsattawan.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
+import com.ignitrondev.umangsattawan.core.designsystem.theme.AppearancePreferences
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
 import com.ignitrondev.umangsattawan.core.ui.LoadingState
 import com.ignitrondev.umangsattawan.core.ui.MessageState
@@ -96,7 +100,7 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
             Image(
-                painter = painterResource(R.drawable.ic_velvet_brand),
+                painter = painterResource(com.ignitrondev.umangsattawan.core.designsystem.R.drawable.ic_velvet_mark),
                 contentDescription = "Velvet logo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -119,6 +123,8 @@ fun SettingsScreen(
         }
 
         NowPlayingCard()
+
+        AppearanceSection()
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -156,6 +162,78 @@ fun SettingsScreen(
             color = colors.contentTertiary,
             modifier = Modifier.padding(top = spacing.xs),
         )
+    }
+}
+
+@Composable
+private fun AppearanceSection() {
+    val context = LocalContext.current
+    val colors = AuralisTheme.colors
+    val spacing = AuralisTheme.spacing
+    val liquidGlassEnabled by AppearancePreferences.liquidGlassEnabled.collectAsStateWithLifecycle()
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.feature_settings_appearance),
+            style = AuralisTheme.typography.sectionTitle,
+            color = colors.contentPrimary,
+        )
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            val rowShape = RoundedCornerShape(14.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(rowShape)
+                    .clickable {
+                        AppearancePreferences.setLiquidGlassEnabled(context, !liquidGlassEnabled)
+                    }
+                    .padding(vertical = 2.dp)
+                    .testTag("settings_liquid_glass_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.feature_settings_liquid_glass_title),
+                        style = AuralisTheme.typography.itemTitle,
+                        color = colors.contentPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (liquidGlassEnabled) {
+                                R.string.feature_settings_liquid_glass_on_desc
+                            } else {
+                                R.string.feature_settings_liquid_glass_off_desc
+                            },
+                        ),
+                        style = AuralisTheme.typography.bodySmall,
+                        color = colors.contentSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Switch(
+                    checked = liquidGlassEnabled,
+                    onCheckedChange = { enabled ->
+                        AppearancePreferences.setLiquidGlassEnabled(context, enabled)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF0E0E12),
+                        checkedTrackColor = Color.White,
+                        checkedBorderColor = Color.White,
+                        uncheckedThumbColor = Color.White.copy(alpha = 0.78f),
+                        uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
+                        uncheckedBorderColor = Color.White.copy(alpha = 0.24f),
+                    ),
+                    modifier = Modifier.testTag("settings_liquid_glass_switch"),
+                )
+            }
+        }
     }
 }
 

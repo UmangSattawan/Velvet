@@ -32,17 +32,17 @@ import androidx.compose.ui.platform.LocalContext
 @Immutable
 class AuralisMotion(val reducedMotion: Boolean) {
 
-    /** Default spring for most UI movement: mini player, sheets, selection changes. */
+    /** Default iOS-style fluid spring for UI movement, sheets, and selection changes. */
     fun <T> standard(): FiniteAnimationSpec<T> =
-        if (reducedMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 380f)
+        if (reducedMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 420f)
 
-    /** Livelier spring for large moves, such as the artwork transition to Now Playing. */
+    /** Expressive fluid spring for large hero moves like Now Playing and cover morphs. */
     fun <T> emphasized(): FiniteAnimationSpec<T> =
-        if (reducedMotion) snap() else spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow)
+        if (reducedMotion) snap() else spring(dampingRatio = 0.74f, stiffness = 320f)
 
-    /** Press feedback: quick to scale down, slightly springy on release. */
+    /** Tactile Apple press feedback: crisp squish down with elastic rebound on release. */
     fun <T> press(): FiniteAnimationSpec<T> =
-        if (reducedMotion) snap() else spring(dampingRatio = 0.6f, stiffness = 700f)
+        if (reducedMotion) snap() else spring(dampingRatio = 0.56f, stiffness = 760f)
 
     /** Short tween for color and opacity changes. Kept even with reduced motion. */
     fun <T> fade(): FiniteAnimationSpec<T> = tween(durationMillis = DURATION_SHORT_MS)
@@ -54,12 +54,12 @@ class AuralisMotion(val reducedMotion: Boolean) {
     val exit: ExitTransition get() = fadeOut(tween(DURATION_SHORT_MS))
 
     /**
-     * How an element shared between two layouts moves and resizes, such as the mini player growing
-     * into Now Playing. Instant with reduced motion; the two layouts then simply cross-fade.
+     * How an element shared between two layouts moves and resizes (mini player <-> Now Playing).
+     * Fluid iOS elastic cushion spring with zero mechanical stop.
      */
     val sharedBounds: BoundsTransform
         get() = BoundsTransform { _, _ ->
-            if (reducedMotion) snap() else spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+            if (reducedMotion) snap() else spring(dampingRatio = 0.84f, stiffness = 430f)
         }
 
     /** Content that appears once a larger transition has settled, such as Now Playing's controls. */
@@ -67,8 +67,8 @@ class AuralisMotion(val reducedMotion: Boolean) {
         get() = if (reducedMotion) {
             fadeIn(tween(DURATION_SHORT_MS))
         } else {
-            fadeIn(tween(DURATION_MEDIUM_MS, delayMillis = DURATION_SHORT_MS)) +
-                slideInVertically(spring(dampingRatio = 0.85f, stiffness = 380f)) { it / REVEAL_OFFSET_DIVISOR }
+            fadeIn(tween(DURATION_MEDIUM_MS, delayMillis = 65)) +
+                slideInVertically(spring(dampingRatio = 0.78f, stiffness = 400f)) { it / REVEAL_OFFSET_DIVISOR }
         }
 
     /** The reverse of [reveal]: gone quickly, before the larger transition runs back. */
@@ -78,19 +78,19 @@ class AuralisMotion(val reducedMotion: Boolean) {
 
     /** Floating chrome (the navigation bar) leaving or returning along the bottom edge. */
     val chromeEnter: EnterTransition
-        get() = if (reducedMotion) enter else fadeIn(tween(DURATION_MEDIUM_MS)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 380f)) { it }
+        get() = if (reducedMotion) enter else fadeIn(tween(DURATION_MEDIUM_MS)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { it }
 
     val chromeExit: ExitTransition
-        get() = if (reducedMotion) exit else fadeOut(tween(DURATION_SHORT_MS)) + slideOutVertically(tween(DURATION_MEDIUM_MS)) { it }
+        get() = if (reducedMotion) exit else fadeOut(tween(DURATION_SHORT_MS)) + slideOutVertically(spring(dampingRatio = 0.88f, stiffness = 480f)) { it }
 
     /** Scale a pressed control shrinks to before springing back. */
     val pressedScale: Float get() = if (reducedMotion) 1f else PRESSED_SCALE
 
     companion object {
-        const val DURATION_SHORT_MS = 120
-        const val DURATION_MEDIUM_MS = 240
-        const val DURATION_LONG_MS = 360
-        private const val PRESSED_SCALE = 0.96f
+        const val DURATION_SHORT_MS = 115
+        const val DURATION_MEDIUM_MS = 220
+        const val DURATION_LONG_MS = 340
+        private const val PRESSED_SCALE = 0.945f
         private const val REVEAL_OFFSET_DIVISOR = 6
     }
 }

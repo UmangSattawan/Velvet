@@ -16,8 +16,8 @@ val releaseKeyAlias = providers.gradleProperty("auralisReleaseKeyAlias")
 val releaseKeyPassword = providers.gradleProperty("auralisReleaseKeyPassword")
     .orElse(providers.environmentVariable("ANDROID_KEY_PASSWORD"))
     .orNull
-val releaseVersionCode = providers.gradleProperty("auralisVersionCode").orElse("3").get().toInt()
-val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("1.0.2").get()
+val releaseVersionCode = providers.gradleProperty("auralisVersionCode").orElse("4").get().toInt()
+val releaseVersionName = providers.gradleProperty("auralisVersionName").orElse("1.0.3").get()
 
 android {
     namespace = "com.ignitrondev.umangsattawan"
@@ -56,6 +56,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    androidResources {
+        localeFilters += listOf("en")
+    }
+
     packaging {
         resources {
             excludes += setOf(
@@ -63,7 +67,14 @@ android {
                 "/META-INF/DEPENDENCIES",
                 "/META-INF/LICENSE*",
                 "/META-INF/NOTICE*",
+                "/META-INF/*.version",
+                "/META-INF/INDEX.LIST",
+                "/META-INF/CHANGES",
+                "/META-INF/README.md",
+                "/META-INF/com/android/build/gradle/**",
+                "kotlin-tooling-metadata.json",
                 "DebugProbesKt.bin",
+                "**/*.proto",
             )
         }
     }

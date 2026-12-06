@@ -15,6 +15,9 @@ import com.ignitrondev.umangsattawan.domain.model.SearchResults
  * Every call can fail with [CatalogException].
  */
 interface CatalogRepository {
+    /** Returns the last persisted unfiltered home feed snapshot for instant cold-start rendering. */
+    suspend fun cachedHome(): HomeFeed? = null
+
     /** The home feed, filtered to [mood] when given (a [com.ignitrondev.umangsattawan.domain.model.Mood.id]). */
     suspend fun home(mood: String? = null): HomeFeed
 

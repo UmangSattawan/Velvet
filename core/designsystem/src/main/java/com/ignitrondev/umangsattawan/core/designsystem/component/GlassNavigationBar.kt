@@ -3,14 +3,13 @@
  */
 package com.ignitrondev.umangsattawan.core.designsystem.component
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -24,17 +23,14 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,13 +39,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ignitrondev.umangsattawan.core.designsystem.motion.pressScale
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
@@ -74,7 +71,7 @@ val LocalBottomChromePadding = compositionLocalOf { 0.dp }
 
 /**
  * Floating capsule navigation bar with an elastic stretching glass indicator pill that glides
- * smoothly between tabs with horizontal stretch physics.
+ * smoothly between tabs purely in the layout & draw phases (zero recompositions per frame).
  */
 @Composable
 fun GlassNavigationBar(
@@ -89,18 +86,18 @@ fun GlassNavigationBar(
     val safeCount = itemCount.coerceAtLeast(1)
     val clampedIndex = selectedIndex.coerceIn(0, safeCount - 1).toFloat()
 
-    // Dual-spring elastic stretch: the leading edge sprints ahead while the trailing edge catches
-    // up, producing a liquid horizontal stretch effect whenever switching tabs.
+    // Dual-spring elastic stretch: read exclusively inside layout & graphicsLayer lambdas so
+    // switching tabs never recomposes GlassNavigationBar or its destination items.
     val fastSpring = remember(motion.reducedMotion) {
-        if (motion.reducedMotion) androidx.compose.animation.core.snap<Float>()
-        else spring(dampingRatio = 0.72f, stiffness = 520f)
+        if (motion.reducedMotion) snap<Float>()
+        else spring(dampingRatio = 0.74f, stiffness = 580f)
     }
     val slowSpring = remember(motion.reducedMotion) {
-        if (motion.reducedMotion) androidx.compose.animation.core.snap<Float>()
-        else spring(dampingRatio = 0.76f, stiffness = 240f)
+        if (motion.reducedMotion) snap<Float>()
+        else spring(dampingRatio = 0.78f, stiffness = 280f)
     }
-    val leadPos by animateFloatAsState(targetValue = clampedIndex, animationSpec = fastSpring, label = "navPillLead")
-    val trailPos by animateFloatAsState(targetValue = clampedIndex, animationSpec = slowSpring, label = "navPillTrail")
+    val leadPosState = animateFloatAsState(targetValue = clampedIndex, animationSpec = fastSpring, label = "navPillLead")
+    val trailPosState = animateFloatAsState(targetValue = clampedIndex, animationSpec = slowSpring, label = "navPillTrail")
 
     Box(
         modifier = modifier
@@ -124,35 +121,41 @@ fun GlassNavigationBar(
             shape = shape,
             style = GlassStyle.Floating,
         ) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(AuralisTheme.colors.background.copy(alpha = 0.24f), shape)
                     .padding(BarInnerPadding),
             ) {
                 if (itemCount > 0) {
-                    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { BarInnerPadding.toPx() }
-                    val totalWidthPx = constraints.maxWidth.toFloat()
-                    val slotWidthPx = ((totalWidthPx - gapPx * (itemCount - 1)) / itemCount).coerceAtLeast(1f)
-                    val stridePx = slotWidthPx + gapPx
-
-                    val startSlot = min(leadPos, trailPos)
-                    val endSlot = max(leadPos, trailPos)
-                    val stretchFactor = (abs(leadPos - trailPos) * 0.14f).coerceAtMost(0.22f)
-
-                    val pillLeftPx = startSlot * stridePx
-                    val pillWidthPx = ((endSlot - startSlot) * stridePx + slotWidthPx)
-                    val pillWidthDp = with(androidx.compose.ui.platform.LocalDensity.current) { pillWidthPx.toDp() }
-
                     GlassIndicator(
                         alpha = { 1f },
                         shape = shape,
                         modifier = Modifier
-                            .offset { IntOffset(pillLeftPx.roundToInt(), 0) }
-                            .width(pillWidthDp)
-                            .fillMaxHeight()
+                            .layout { measurable, constraints ->
+                                val totalWidthPx = constraints.maxWidth.toFloat()
+                                val gapPx = BarInnerPadding.toPx()
+                                val slotWidthPx = ((totalWidthPx - gapPx * (itemCount - 1)) / itemCount).coerceAtLeast(1f)
+                                val stridePx = slotWidthPx + gapPx
+
+                                val lead = leadPosState.value
+                                val trail = trailPosState.value
+                                val startSlot = min(lead, trail)
+                                val endSlot = max(lead, trail)
+
+                                val pillLeftPx = (startSlot * stridePx).roundToInt()
+                                val pillWidthPx = ((endSlot - startSlot) * stridePx + slotWidthPx)
+                                    .roundToInt()
+                                    .coerceIn(1, constraints.maxWidth.coerceAtLeast(1))
+                                val placeable = measurable.measure(
+                                    Constraints.fixed(pillWidthPx, constraints.maxHeight.coerceAtLeast(0)),
+                                )
+                                layout(constraints.maxWidth, constraints.maxHeight) {
+                                    placeable.placeRelative(pillLeftPx, 0)
+                                }
+                            }
                             .graphicsLayer {
-                                // Subtle vertical squish while stretching horizontally for organic elasticity
+                                val stretchFactor = (abs(leadPosState.value - trailPosState.value) * 0.14f).coerceAtMost(0.22f)
                                 scaleY = 1f - stretchFactor * 0.35f
                             },
                     )
@@ -180,7 +183,7 @@ fun glassNavigationBarPadding(): Dp =
 
 /**
  * One destination in [GlassNavigationBar]. Active selection is shown by the shared elastic
- * indicator pill in [GlassNavigationBar] plus crisp icon bounce and heavier typography.
+ * indicator pill in [GlassNavigationBar] plus crisp GPU-only icon bounce and heavier typography.
  */
 @Composable
 fun RowScope.GlassNavigationBarItem(
@@ -194,9 +197,9 @@ fun RowScope.GlassNavigationBarItem(
     val colors = AuralisTheme.colors
     val shape = AuralisTheme.shapes.capsule
     val interactionSource = remember { MutableInteractionSource() }
-    val iconScale by animateFloatAsState(
+    val iconScaleState = animateFloatAsState(
         targetValue = if (selected) 1.08f else 0.96f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 540f),
         label = "navIconScale",
     )
     val contentColor = if (selected) colors.contentPrimary else colors.contentSecondary
@@ -225,8 +228,9 @@ fun RowScope.GlassNavigationBarItem(
         ) {
             Box(
                 modifier = Modifier.graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
+                    val s = iconScaleState.value
+                    scaleX = s
+                    scaleY = s
                 },
             ) {
                 Icon(

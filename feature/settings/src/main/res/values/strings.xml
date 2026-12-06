@@ -41,4 +41,8 @@
     <string name="feature_settings_share_song">Share</string>
     <string name="feature_settings_like_song">Like</string>
     <string name="feature_settings_unlike_song">Remove like</string>
+    <string name="feature_settings_appearance">Appearance</string>
+    <string name="feature_settings_liquid_glass_title">Liquid Glass</string>
+    <string name="feature_settings_liquid_glass_on_desc">Real-time refractive blur &amp; prism glass</string>
+    <string name="feature_settings_liquid_glass_off_desc">Sleek obsidian glass (maximum 144Hz efficiency)</string>
 </resources>

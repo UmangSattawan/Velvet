@@ -229,9 +229,12 @@ private fun Modifier.progressLine(progress: () -> Float): Modifier {
 @Composable
 fun ArtworkFallback(modifier: Modifier = Modifier) {
     val colors = AuralisTheme.colors
+    val gradient = remember(colors.artworkFallbackTop, colors.artworkFallbackBottom) {
+        Brush.verticalGradient(listOf(colors.artworkFallbackTop, colors.artworkFallbackBottom))
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(colors.artworkFallbackTop, colors.artworkFallbackBottom))),
+            .background(gradient),
     )
 }

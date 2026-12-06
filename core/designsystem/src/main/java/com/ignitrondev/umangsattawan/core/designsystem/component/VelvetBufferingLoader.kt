@@ -39,7 +39,7 @@ fun VelvetOrbitalLoader(
     showBars: Boolean = true,
 ) {
     val transition = rememberInfiniteTransition(label = "velvetBuffer")
-    val rotation by transition.animateFloat(
+    val rotationState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -48,7 +48,7 @@ fun VelvetOrbitalLoader(
         ),
         label = "orbitalSpin",
     )
-    val wavePhase by transition.animateFloat(
+    val wavePhaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -57,6 +57,15 @@ fun VelvetOrbitalLoader(
         ),
         label = "equalizerWave",
     )
+    val haloColor = androidx.compose.runtime.remember(color) { color.copy(alpha = 0.18f) }
+    val sweepBrush = androidx.compose.runtime.remember(color) {
+        Brush.sweepGradient(
+            0f to Color.Transparent,
+            0.35f to color.copy(alpha = 0.35f),
+            0.85f to color,
+            1f to Color.Transparent,
+        )
+    }
 
     Canvas(modifier = modifier.size(size)) {
         val stroke = (this.size.minDimension * if (showBars) 0.065f else 0.095f).coerceAtLeast(2.4.dp.toPx())
@@ -65,21 +74,16 @@ fun VelvetOrbitalLoader(
 
         // Subtle outer halo track
         drawOval(
-            color = color.copy(alpha = 0.18f),
+            color = haloColor,
             topLeft = Offset(inset, inset),
             size = arcSize,
             style = Stroke(width = stroke),
         )
 
         // Primary luminous sweeping arc
-        rotate(degrees = rotation) {
+        rotate(degrees = rotationState.value) {
             drawArc(
-                brush = Brush.sweepGradient(
-                    0f to Color.Transparent,
-                    0.35f to color.copy(alpha = 0.35f),
-                    0.85f to color,
-                    1f to Color.Transparent,
-                ),
+                brush = sweepBrush,
                 startAngle = 0f,
                 sweepAngle = 260f,
                 useCenter = false,
@@ -99,7 +103,7 @@ fun VelvetOrbitalLoader(
             val centerY = this.size.height / 2f
             for (i in -1..1) {
                 val phaseOffset = i * 1.15f
-                val factor = (sin(wavePhase + phaseOffset) + 1f) / 2f
+                val factor = (sin(wavePhaseState.value + phaseOffset) + 1f) / 2f
                 val h = minBarHeight + (maxBarHeight - minBarHeight) * factor
                 val x = centerX + i * barGap
                 drawLine(

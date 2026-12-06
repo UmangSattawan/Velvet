@@ -91,9 +91,9 @@ internal class InnerTubeSession(
          */
         fun defaultHttpClient(): HttpClient = HttpClient(OkHttp) {
             install(HttpTimeout) {
-                requestTimeoutMillis = 60_000
-                connectTimeoutMillis = 10_000
-                socketTimeoutMillis = 15_000
+                requestTimeoutMillis = 25_000
+                connectTimeoutMillis = 8_000
+                socketTimeoutMillis = 12_000
             }
             install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
             followRedirects = false

@@ -53,20 +53,18 @@ class SessionManager @Inject constructor(
                 return
             }
             provider.applySession(saved.toProviderSession())
-            if (!saved.accountName.isNullOrBlank()) {
-                // Immediately unblock Home feed loading on frame 0 using cached profile metadata
-                _state.value = AuthState.SignedIn(
-                    name = saved.accountName,
-                    handle = saved.accountHandle,
-                    avatarUrl = saved.accountAvatarUrl,
-                    isPremium = saved.isPremium,
-                )
-            }
+            // Immediately unblock Home feed loading on frame 0 using stored session
+            _state.value = AuthState.SignedIn(
+                name = saved.accountName.orEmpty(),
+                handle = saved.accountHandle,
+                avatarUrl = saved.accountAvatarUrl,
+                isPremium = saved.isPremium,
+            )
             saved
         }
 
         // Verify/refresh account metadata off the critical path so startup never waits on accountMenu
-        val account = provider.currentAccount()
+        val account = kotlinx.coroutines.withTimeoutOrNull(4_500L) { provider.currentAccount() }
         lock.withLock {
             if (_state.value is AuthState.SignedOut) return@withLock
             if (account != null) {
@@ -78,9 +76,6 @@ class SessionManager @Inject constructor(
                     isPremium = account.isPremium,
                 )
                 _state.value = AuthState.SignedIn(account.name, account.handle, account.avatarUrl, account.isPremium)
-            } else if (stored.accountName.isNullOrBlank()) {
-                // Keep it applied: the failure may be offline. The UI offers to sign in again.
-                _state.value = AuthState.SessionExpired
             }
         }
     }

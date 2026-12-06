@@ -42,17 +42,21 @@ fun AuralisTheme(
         LocalAuralisColors provides colors,
         LocalAuralisTypography provides DefaultAuralisTypography,
         LocalAuralisShapes provides DefaultAuralisShapes,
-        LocalAuralisSpacing provides AuralisSpacing(),
+        LocalAuralisSpacing provides DefaultAuralisSpacing,
         LocalAuralisMotion provides motion,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = DefaultAuralisTypography.toMaterialTypography(),
-            shapes = DefaultAuralisShapes.toMaterialShapes(),
+            typography = DefaultMaterialTypography,
+            shapes = DefaultMaterialShapes,
             content = content,
         )
     }
 }
+
+private val DefaultAuralisSpacing = AuralisSpacing()
+private val DefaultMaterialTypography = DefaultAuralisTypography.toMaterialTypography()
+private val DefaultMaterialShapes = DefaultAuralisShapes.toMaterialShapes()
 
 /** Access to the current Auralis tokens, for example `AuralisTheme.colors.contentPrimary`. */
 object AuralisTheme {

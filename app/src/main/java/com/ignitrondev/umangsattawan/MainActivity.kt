@@ -13,7 +13,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled
+import com.ignitrondev.umangsattawan.core.designsystem.theme.AppearancePreferences
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
 import com.ignitrondev.umangsattawan.ui.AuralisApp
 import dagger.hilt.android.AndroidEntryPoint
@@ -32,8 +37,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestHighestDisplayRefreshRate()
         setContent {
-            AuralisTheme {
-                AuralisApp()
+            val liquidGlassEnabled by AppearancePreferences.liquidGlassEnabled.collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalLiquidGlassEnabled provides liquidGlassEnabled) {
+                AuralisTheme {
+                    AuralisApp()
+                }
             }
         }
         window.decorView.postDelayed({ requestNotificationPermissionIfNeeded() }, 800L)
@@ -50,10 +58,11 @@ class MainActivity : ComponentActivity() {
             val bestMode = activeDisplay.supportedModes
                 .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
                 .maxByOrNull { it.refreshRate } ?: return
-            if (bestMode.modeId != currentMode.modeId) {
-                window.attributes = window.attributes.apply {
+            window.attributes = window.attributes.apply {
+                if (bestMode.modeId != currentMode.modeId) {
                     preferredDisplayModeId = bestMode.modeId
                 }
+                preferredRefreshRate = bestMode.refreshRate
             }
         }
     }

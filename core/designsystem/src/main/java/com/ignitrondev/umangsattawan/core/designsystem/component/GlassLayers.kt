@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -19,7 +20,10 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
-/** The backdrop that glass surfaces in an overlay sample. Null outside [GlassLayers]. */
+/** Controls whether real-time refractive Liquid Glass is enabled (toggleable in Appearance). */
+val LocalLiquidGlassEnabled = compositionLocalOf { true }
+
+/** The backdrop that glass surfaces in an overlay sample. Null when Liquid Glass is disabled. */
 internal val LocalGlassBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 /**
@@ -51,10 +55,10 @@ internal val IsEmulatorRuntime: Boolean by lazy {
 /**
  * Stacks floating glass over content.
  *
- * [content] fills the box on the theme background and is recorded as the backdrop on physical
- * devices with [CompositingStrategy.Offscreen] GPU caching. Glass surfaces in [overlay] blur and
- * refract it without forcing per-frame software redraws. On emulators, offscreen layer capture is
- * bypassed so scrolling and animations stay lag-free.
+ * When [LocalLiquidGlassEnabled] is true (and not on a software emulator), records [content]
+ * into a GPU backdrop so floating glass controls render real-time blur and lens refraction.
+ * When disabled in Appearance settings, bypasses all offscreen backdrop passes completely for
+ * zero-overhead single-pass obsidian glass.
  */
 @Composable
 fun GlassLayers(
@@ -62,7 +66,8 @@ fun GlassLayers(
     overlay: @Composable BoxScope.() -> Unit,
     content: @Composable () -> Unit,
 ) {
-    if (IsEmulatorRuntime) {
+    val useBackdrop = LocalLiquidGlassEnabled.current && !IsEmulatorRuntime
+    if (!useBackdrop) {
         Box(modifier) {
             Box(
                 modifier = Modifier
@@ -85,7 +90,6 @@ fun GlassLayers(
                 .fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .layerBackdrop(backdrop)
-                // Recorded with the content, so glass never samples a transparent ground.
                 .background(AuralisTheme.colors.background),
         ) {
             content()

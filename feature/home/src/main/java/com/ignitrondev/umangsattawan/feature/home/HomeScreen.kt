@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +75,7 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.LocalBottomChro
 import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetOrbitalLoader
 import com.ignitrondev.umangsattawan.core.designsystem.component.rememberArtworkWash
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
+import com.ignitrondev.umangsattawan.core.designsystem.motion.pressScale
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
 import com.ignitrondev.umangsattawan.core.ui.CatalogActions
 import com.ignitrondev.umangsattawan.core.ui.CatalogCard
@@ -163,7 +165,7 @@ fun HomeScreen(
 
     // Pinned ambient artwork + soft velvet glow spanning behind status bars so pulling down never exposes a black gap.
     val wash by rememberArtworkWash(state.continueListening?.track?.artworkUri)
-    val washAlpha by animateFloatAsState(
+    val washAlphaState = animateFloatAsState(
         targetValue = if (wash != null) WASH_ALPHA else 0f,
         animationSpec = AuralisTheme.motion.fade(),
         label = "homePinnedWash",
@@ -222,7 +224,7 @@ fun HomeScreen(
                     filterQuality = FilterQuality.Low,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = washAlpha },
+                        .graphicsLayer { alpha = washAlphaState.value },
                 )
                 Box(
                     Modifier
@@ -264,6 +266,7 @@ fun HomeScreen(
                             },
                             maxItemsInRow = CAROUSEL_PREVIEW_LIMIT,
                             singleTrackRadio = true,
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -429,7 +432,9 @@ private fun LazyListScope.feedItems(
     }
     val quick = feed.sections.firstOrNull { section -> section.items.size >= QUICK_MIN && section.items.all { it is MusicTrack } }
     quick?.let { section ->
-        item(key = "quick", contentType = "quick_picks") { QuickPicks(section, actions) }
+        item(key = "quick", contentType = "quick_picks") {
+            Box(Modifier.animateItem()) { QuickPicks(section, actions) }
+        }
     }
     itemsIndexed(
         items = feed.sections.filter { it !== quick },
@@ -446,6 +451,7 @@ private fun LazyListScope.feedItems(
             },
             maxItemsInRow = CAROUSEL_PREVIEW_LIMIT,
             singleTrackRadio = true,
+            modifier = Modifier.animateItem(),
         )
     }
 }
@@ -555,16 +561,24 @@ private fun MoodChips(moods: List<Mood>, selected: String?, onSelect: (Mood) -> 
     ) {
         items(moods, key = { it.id }, contentType = { "mood_chip" }) { mood ->
             val isSelected = mood.id == selected
+            val chipInteraction = remember { MutableInteractionSource() }
             Text(
                 text = mood.label,
                 style = AuralisTheme.typography.label,
                 color = if (isSelected) colors.background else colors.contentPrimary,
                 maxLines = 1,
                 modifier = Modifier
+                    .pressScale(chipInteraction)
                     .clip(AuralisTheme.shapes.capsule)
                     .background(if (isSelected) colors.contentPrimary else colors.selection)
                     .border(1.dp, if (isSelected) colors.contentPrimary else colors.borderSubtle, AuralisTheme.shapes.capsule)
-                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(mood) })
+                    .selectable(
+                        selected = isSelected,
+                        interactionSource = chipInteraction,
+                        indication = null,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(mood) },
+                    )
                     .padding(horizontal = spacing.lg, vertical = spacing.sm + spacing.xxs),
             )
         }
@@ -670,12 +684,20 @@ private fun QuickPicks(section: CatalogSection, actions: CatalogActions) {
 private fun QuickPick(track: MusicTrack, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
+    val tileInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
+            .then(if (onClick != null) Modifier.pressScale(tileInteraction) else Modifier)
             .clip(AuralisTheme.shapes.medium)
             .background(colors.selection)
             .border(1.dp, colors.borderSubtle, AuralisTheme.shapes.medium)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(interactionSource = tileInteraction, indication = null, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
             .padding(spacing.xs + spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.sm + spacing.xxs),

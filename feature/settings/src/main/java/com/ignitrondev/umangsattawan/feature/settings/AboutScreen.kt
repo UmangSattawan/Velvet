@@ -355,7 +355,7 @@ fun AboutScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.ic_velvet_brand),
+                            painter = painterResource(com.ignitrondev.umangsattawan.core.designsystem.R.drawable.ic_velvet_mark),
                             contentDescription = "Velvet logo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),

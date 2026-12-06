@@ -108,16 +108,18 @@ class YouTubeMusicProvider internal constructor(
         }
         val signedIn = session.innerTube.hasSapCookieAuth()
         if (signedIn) {
-            val homePage = browse(HOME_BROWSE_ID)
+            val homePage = browseHomeWithRetry()
             val (homeSections, continuation) = FeedParser.parsePage(homePage)
             val moods = MoodParser.parse(homePage)
             if (homeSections.size >= 3) {
                 return@request HomeFeed(sections = homeSections, moods = moods, continuation = continuation)
             }
-            val extra = runCatching { FeedParser.parse(browse(EXPLORE_BROWSE_ID)) }.getOrElse { error ->
-                if (error is CancellationException) throw error
-                emptyList()
-            }
+            val extra = withTimeoutOrNull(EXPLORE_SUPPLEMENT_TIMEOUT_MS) {
+                runCatching { FeedParser.parse(browse(EXPLORE_BROWSE_ID)) }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    emptyList()
+                }
+            }.orEmpty()
             return@request HomeFeed(
                 sections = (homeSections + extra).distinctBy { it.title },
                 moods = moods,
@@ -126,12 +128,16 @@ class YouTubeMusicProvider internal constructor(
         }
         coroutineScope {
             val explore = async { runCatching { FeedParser.parse(browse(EXPLORE_BROWSE_ID)) } }
-            val homePage = browse(HOME_BROWSE_ID)
+            val homePage = browseHomeWithRetry()
             val (home, continuation) = FeedParser.parsePage(homePage)
-            val extra = explore.await().getOrElse { error ->
-                if (error is CancellationException) throw error
-                emptyList()
-            }
+            val exploreWaitMs = if (home.size >= 4) 500L else EXPLORE_SUPPLEMENT_TIMEOUT_MS
+            val extra = withTimeoutOrNull(exploreWaitMs) {
+                explore.await().getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    emptyList()
+                }
+            }.orEmpty()
+            explore.cancel()
             val cleaned = (home + extra)
                 .distinctBy { it.title }
                 .filterNot { section ->
@@ -146,6 +152,16 @@ class YouTubeMusicProvider internal constructor(
                 continuation = continuation,
             )
         }
+    }
+
+    /** Retries the initial home browse once if cold-start TLS/visitorData fails transiently. */
+    private suspend fun browseHomeWithRetry(): JsonObject = try {
+        browse(HOME_BROWSE_ID)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        runCatching { session.innerTube.fetchFreshVisitorData() }
+        browse(HOME_BROWSE_ID)
     }
 
     /** Loads the next batch of home shelves lazily when scrolling down. */
@@ -579,6 +595,7 @@ class YouTubeMusicProvider internal constructor(
         const val MEMBERSHIPS_BROWSE_ID = "SPunlimited"
         const val SEARCH_FILTER_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
         const val SEARCH_FILTER_VIDEOS = "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D"
+        const val EXPLORE_SUPPLEMENT_TIMEOUT_MS = 2_000L
         const val PREMIUM_CHECK_TIMEOUT_MS = 3_500L
         const val PREMIUM_STREAM_PROBE_TIMEOUT_MS = 2_500L
         val SESSION_REJECTED = setOf(401, 403)

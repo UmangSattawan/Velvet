@@ -35,9 +35,11 @@ class AuralisApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        // Pre-warm Coil's image pipeline off the main thread while Home fetches so the first batch
-        // of artwork cards renders immediately with zero decoder/HTTP cold-start stall.
+        // Pre-warm Coil's image pipeline and load Appearance preferences off the main thread.
         appScope.launch {
+            runCatching {
+                com.ignitrondev.umangsattawan.core.designsystem.theme.AppearancePreferences.load(this@AuralisApplication)
+            }
             runCatching { SingletonImageLoader.get(this@AuralisApplication) }
         }
         // Pre-warm InnerTube visitorData/session tokens strictly on Dispatchers.IO well after the
@@ -83,7 +85,7 @@ class AuralisApplication : Application(), SingletonImageLoader.Factory {
     private fun purgeDirectoryChildren(dir: File) {
         runCatching {
             dir.listFiles()?.forEach { child ->
-                if (child.name == "velvet_artwork_cache") return@forEach
+                if (child.name == "velvet_artwork_cache" || child.name == "velvet_home_snapshot.json") return@forEach
                 // Preserve Android WebView / chromium session cookies if present; remove temporary http/media caches.
                 if (child.name.contains("http", ignoreCase = true) ||
                     child.name.contains("okhttp", ignoreCase = true) ||

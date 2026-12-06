@@ -88,7 +88,6 @@ fun AmbientBackdrop(uri: String?, modifier: Modifier = Modifier, vivid: Boolean 
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .background(colors.background),
     ) {
         Box(
