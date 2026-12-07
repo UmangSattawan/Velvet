@@ -387,27 +387,31 @@ private fun InlineMiniPlayerSessionBar(
     val keepInteraction = remember { MutableInteractionSource() }
     val closeInteraction = remember { MutableInteractionSource() }
 
+    val dockShape = RoundedCornerShape(24.dp)
+    val buttonShape = RoundedCornerShape(18.dp)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = spacing.lg, vertical = spacing.sm),
+            .padding(horizontal = spacing.lg)
+            .padding(bottom = spacing.md),
         contentAlignment = Alignment.Center,
     ) {
         GlassSurface(
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(62.dp)
                 .testTag("mini_player_session_menu"),
-            shape = AuralisTheme.shapes.capsule,
+            shape = dockShape,
             style = GlassStyle.Floating,
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -415,9 +419,9 @@ private fun InlineMiniPlayerSessionBar(
                         .weight(1f)
                         .fillMaxSize()
                         .pressScale(keepInteraction)
-                        .clip(AuralisTheme.shapes.capsule)
+                        .clip(buttonShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), AuralisTheme.shapes.capsule)
+                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), buttonShape)
                         .clickable(
                             interactionSource = keepInteraction,
                             indication = ripple(color = colors.contentPrimary, bounded = true),
@@ -440,9 +444,9 @@ private fun InlineMiniPlayerSessionBar(
                         .weight(1f)
                         .fillMaxSize()
                         .pressScale(closeInteraction)
-                        .clip(AuralisTheme.shapes.capsule)
+                        .clip(buttonShape)
                         .background(Color(0xFFE53935).copy(alpha = 0.24f))
-                        .border(0.8.dp, Color(0xFFFF6B6B).copy(alpha = 0.50f), AuralisTheme.shapes.capsule)
+                        .border(0.8.dp, Color(0xFFFF6B6B).copy(alpha = 0.50f), buttonShape)
                         .clickable(
                             interactionSource = closeInteraction,
                             indication = ripple(color = Color(0xFFFFD6D6), bounded = true),

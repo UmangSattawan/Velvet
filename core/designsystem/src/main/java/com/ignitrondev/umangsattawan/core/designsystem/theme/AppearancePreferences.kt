@@ -11,9 +11,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
- * Lightweight persisted appearance preferences for Velvet.
+ * Lightweight persisted appearance preference for Velvet's Liquid Glass mode.
  * Read off the main thread during startup; writes use async SharedPreferences.apply() so flipping
- * toggles in Settings updates the UI live with zero main-thread I/O.
+ * the toggle in Settings updates the UI live with zero main-thread I/O.
  */
 object AppearancePreferences {
     private const val PREFS_NAME = "velvet_appearance_prefs"

@@ -1,7 +1,9 @@
-# Gradle
+# Gradle & Build Cache
 .gradle/
 build/
 .kotlin/
+.aistudio/
+.build-outputs/
 
 # Local configuration (SDK path, secrets)
 local.properties

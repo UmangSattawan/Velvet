@@ -68,33 +68,34 @@
   </tr>
 </table>
 
-## What's New in v1.0.3
+## What's New in v1.0.4
 
-- **Ultra-Compact Release APK (~3.7 MB)** — Full R8 optimization, resource shrinking, locale trimming, and ART Baseline Profile keep the install size tiny and startup lightning-fast.
-- **120Hz / 144Hz Butter-Smooth Performance** — Eliminated per-frame recompositions, heavy full-screen blur stalls, and dropped frames with crisp GPU spring transitions across tabs, detail pages, shelves, and Now Playing.
-- **Instant Cold-Start Home Cache** — Persisted home snapshot renders your feed immediately on launch while refreshing fresh recommendations silently in the background.
-- **Appearance Toggle: Liquid Glass / Performance Glass** — Switch live in **Settings → Appearance** between Velvet's signature real-time refractive Liquid Glass and zero-overhead Performance Obsidian Glass.
-- **Landscape Study Mode & Player Polish** — Unboxed fading synced lyrics, smooth in/out control transitions, and zero layout jitter across portrait and landscape modes.
+- **Redesigned Velvet Sculpted Expanding Dock** — A brand-new original bottom navigation dock featuring an architectural squircle Liquid Glass / Obsidian frame where the active tab smoothly expands into a luminous high-contrast concentric pill with Space Grotesk typography while inactive tabs stay ultra-clean icon-only controls.
+- **Android 16 Live Updates & OEM Dynamic Island Support** — Standard Media3 `MediaSessionService` with `CATEGORY_APP_MUSIC`, Android 16 `POST_PROMOTED_NOTIFICATIONS` Live Updates metadata, and OEM media capsule hints for HyperOS, One UI Now Bar, and OriginOS 6.
+- **Lean Storage & Cache Hygiene** — Caps Coil artwork disk cache to 10 MB and automatically prunes leftover Chromium/WebView temporary caches on startup while preserving your Google Sign-In session intact.
+- **Built-In GitHub Releases Auto-Updater** — Automatically checks `UmangSattawan/Velvet` for newer releases on launch with a Liquid Glass update popup, direct APK download, and a manual **Check for Updates** button in Settings.
 
 ## Download
 
-Get the latest **v1.0.3** release directly from **[GitHub Releases](https://github.com/UmangSattawan/Velvet/releases/latest)**:
+Get the latest **v1.0.4** release directly from **[GitHub Releases](https://github.com/UmangSattawan/Velvet/releases/latest)**:
 
-- **Latest Version:** `v1.0.3` (~3.7 MB optimized APK)
+- **Latest Version:** `v1.0.4` (~3.5 MB optimized APK)
 - **Minimum OS:** Android 8.0 (API 26) or newer
 - **Install:** Download the latest release APK from Releases and allow installation from your browser or file manager if prompted.
 
 ## Features
 
+- **Velvet Sculpted Expanding Dock** — Bespoke floating squircle navigation bar with concentric expanding active pill, smooth spring physics, and seamless Liquid Glass / Obsidian Glass adaptation.
 - **Toggleable Liquid Glass Interface** — True dark monochrome surfaces with real-time refractive floating navigation chrome, plus a live **Settings → Appearance** toggle to switch to Performance Obsidian Glass anytime.
-- **120Hz / 144Hz Native Motion** — High-refresh-rate display unlocking, GPU-only spring navigation transitions, elastic pill physics, and zero-jank scrolling.
-- **Full-Screen Landscape Study Mode** — Dedicated landscape study companion with live clock & date, glowing album poster, auto-hiding Liquid Glass transport deck, and optional unboxed flowing synced lyrics.
+- **120Hz / 144Hz Native Motion** — High-refresh-rate display unlocking, GPU-only spring navigation transitions, and zero-jank scrolling.
+- **Full-Screen Landscape Study Mode** — Dedicated landscape study companion with live clock & date, glowing ambient album poster, auto-hiding Liquid Glass transport deck, and optional unboxed flowing synced lyrics.
 - **Instant Home Discovery & Mood Filters** — Cold-start snapshot caching, personalized picks, dynamic recommendation carousels, mood chips, and native pull-to-refresh.
 - **Instant Search & Autocomplete** — Live YouTube Music search suggestions, unified results (Top Result, Songs, Artists, Albums, Playlists), and local search history.
 - **Library & Account Sync** — Access Liked Music, saved albums, playlists, and listening history when signed in with your Google account.
-- **Now Playing & Synced Lyrics** — Ambient artwork stage, queue management, track audio inspection, and line-synced / static lyrics.
+- **Now Playing & Synced Lyrics** — Ambient artwork stage, queue management, track audio inspection, and Apple Music-style line-synced / static lyrics.
+- **Built-In GitHub Releases Updater** — Silent background release checks on launch with a Liquid Glass update dialog and direct APK download link.
 - **YouTube Premium Audio Detection** — Automatically detects active YouTube Premium membership to unlock higher-bitrate audio streams (256 kbps+).
-- **Background Playback (Media3)** — Gapless ExoPlayer playback, persistent queue restoration, lock-screen controls, and OEM Dynamic Island / media pill support.
+- **Background Playback (Media3)** — Gapless ExoPlayer playback, persistent queue restoration, lock-screen controls, and OEM Dynamic Island / Android 16 Live Updates media pill support.
 
 ## Tech Stack
 

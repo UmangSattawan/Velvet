@@ -22,6 +22,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -476,87 +477,114 @@ private fun StudyModeContent(
                     },
                 )
 
-                // Unified Lower Stage with smooth spring SizeTransform in BOTH directions:
-                // - Controls: always sits directly 18.dp below the seekbar (zero gap, whether lyrics are ON or OFF).
-                // - Lyrics: smoothly expands unboxed flowing lyrics when controls auto-hide and lyrics are enabled.
-                // - Hidden: smoothly collapses to 0.dp so the clock and seekbar glide back to center without jumping.
-                AnimatedContent(
-                    targetState = lowerStage,
-                    transitionSpec = {
-                        val enterTransition = fadeIn(
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        ) + slideInVertically(
-                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
-                        ) { fullHeight -> fullHeight / 4 } + scaleIn(
-                            initialScale = 0.94f,
-                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
-                        )
-                        val exitTransition = fadeOut(
-                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                        ) + slideOutVertically(
-                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 300f),
-                        ) { fullHeight -> fullHeight / 4 } + scaleOut(
-                            targetScale = 0.94f,
-                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 300f),
-                        )
-                        (enterTransition togetherWith exitTransition).using(
-                            SizeTransform(clip = false) { _, _ ->
-                                spring(dampingRatio = 0.84f, stiffness = 260f)
+                        StudyLowerStageHost(
+                            lowerStage = lowerStage,
+                            isPlaying = isPlaying,
+                            isBuffering = isBuffering,
+                            lyrics = lyrics,
+                            positionMsFlow = positionMsFlow,
+                            durationMs = durationMs,
+                            onPrevious = {
+                                onPrevious()
+                                bumpControls()
+                            },
+                            onTogglePlayPause = {
+                                onTogglePlayPause()
+                                bumpControls()
+                            },
+                            onNext = {
+                                onNext()
+                                bumpControls()
+                            },
+                            onLyricsTap = {
+                                controlsVisible = true
+                                interactionTick++
                             },
                         )
-                    },
-                    label = "studyLowerStageTransition",
-                    modifier = Modifier.fillMaxWidth(),
-                ) { stage ->
-                    when (stage) {
-                        StudyLowerStage.Controls -> {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Spacer(modifier = Modifier.height(18.dp))
-                                StudyTransportControlsRow(
-                                    isPlaying = isPlaying,
-                                    isBuffering = isBuffering,
-                                    onPrevious = {
-                                        onPrevious()
-                                        bumpControls()
-                                    },
-                                    onTogglePlayPause = {
-                                        onTogglePlayPause()
-                                        bumpControls()
-                                    },
-                                    onNext = {
-                                        onNext()
-                                        bumpControls()
-                                    },
-                                )
-                            }
-                        }
-                        StudyLowerStage.Lyrics -> {
-                            if (lyrics != null) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    StudyFlowingLyricsStage(
-                                        lyrics = lyrics,
-                                        positionMsFlow = positionMsFlow,
-                                        durationMs = durationMs,
-                                        isPlaying = isPlaying,
-                                        onTap = {
-                                            controlsVisible = true
-                                            interactionTick++
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(166.dp),
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                        StudyLowerStage.Hidden -> {
-                            Spacer(modifier = Modifier.fillMaxWidth())
-                        }
-                    }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyLowerStageHost(
+    lowerStage: StudyLowerStage,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    lyrics: Lyrics?,
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    onPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onLyricsTap: () -> Unit,
+) {
+    // Unified Lower Stage with smooth spring SizeTransform in BOTH directions:
+    // - Controls: always sits directly 18.dp below the seekbar (zero gap, whether lyrics are ON or OFF).
+    // - Lyrics: smoothly expands unboxed flowing lyrics when controls auto-hide and lyrics are enabled.
+    // - Hidden: smoothly collapses to 0.dp so the clock and seekbar glide back to center without jumping.
+    AnimatedContent(
+        targetState = lowerStage,
+        transitionSpec = {
+            val enterTransition = fadeIn(
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            ) + slideInVertically(
+                animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
+            ) { fullHeight -> fullHeight / 4 } + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
+            )
+            val exitTransition = fadeOut(
+                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+            ) + slideOutVertically(
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 300f),
+            ) { fullHeight -> fullHeight / 4 } + scaleOut(
+                targetScale = 0.94f,
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 300f),
+            )
+            (enterTransition togetherWith exitTransition).using(
+                SizeTransform(clip = false) { _, _ ->
+                    spring(dampingRatio = 0.84f, stiffness = 260f)
+                },
+            )
+        },
+        label = "studyLowerStageTransition",
+        modifier = Modifier.fillMaxWidth(),
+    ) { stage ->
+        when (stage) {
+            StudyLowerStage.Controls -> {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    StudyTransportControlsRow(
+                        isPlaying = isPlaying,
+                        isBuffering = isBuffering,
+                        onPrevious = onPrevious,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onNext = onNext,
+                    )
                 }
+            }
+            StudyLowerStage.Lyrics -> {
+                if (lyrics != null) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        StudyFlowingLyricsStage(
+                            lyrics = lyrics,
+                            positionMsFlow = positionMsFlow,
+                            durationMs = durationMs,
+                            isPlaying = isPlaying,
+                            onTap = onLyricsTap,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(152.dp),
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.fillMaxWidth())
+                }
+            }
+            StudyLowerStage.Hidden -> {
+                Spacer(modifier = Modifier.fillMaxWidth())
             }
         }
     }

@@ -215,8 +215,7 @@ fun NowPlayingScreen(
         label = "playerArtBreathScale",
     )
     // Drop shared artwork out of the SharedTransitionLayout overlay immediately whenever any
-    // popup, sheet, lyrics, or landscape mode opens so artwork blurs cleanly behind them instead
-    // of floating on top during an in-flight open transition.
+    // popup, sheet, lyrics, or landscape mode is active.
     val overlayBlockingArtwork = moreOpen || queueOpen || showingLyrics || studyModeOpen || sharing
 
     // Smooth iOS frosted backdrop blur behind Queue & More glass popups on Android 12+

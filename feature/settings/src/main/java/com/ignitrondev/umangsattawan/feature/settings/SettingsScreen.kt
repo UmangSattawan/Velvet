@@ -191,6 +191,14 @@ private fun AppearanceSection() {
         )
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             val rowShape = RoundedCornerShape(14.dp)
+            val switchColors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF0E0E12),
+                checkedTrackColor = Color.White,
+                checkedBorderColor = Color.White,
+                uncheckedThumbColor = Color.White.copy(alpha = 0.78f),
+                uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.24f),
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,14 +241,7 @@ private fun AppearanceSection() {
                     onCheckedChange = { enabled ->
                         AppearancePreferences.setLiquidGlassEnabled(context, enabled)
                     },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF0E0E12),
-                        checkedTrackColor = Color.White,
-                        checkedBorderColor = Color.White,
-                        uncheckedThumbColor = Color.White.copy(alpha = 0.78f),
-                        uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                        uncheckedBorderColor = Color.White.copy(alpha = 0.24f),
-                    ),
+                    colors = switchColors,
                     modifier = Modifier.testTag("settings_liquid_glass_switch"),
                 )
             }

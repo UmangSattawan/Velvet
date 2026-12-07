@@ -465,7 +465,11 @@ private class VelvetMediaNotificationProvider(
         mediaNotification: MediaNotification,
     ): MediaNotification {
         val notification = mediaNotification.notification
-        val isPlaying = mediaSession.player.isPlaying
+        val player = mediaSession.player
+        val isPlaying = player.isPlaying
+        val metadata = player.mediaMetadata
+        val trackTitle = metadata.title?.toString()?.trim().orEmpty()
+        val trackArtist = metadata.artist?.toString()?.trim().orEmpty()
 
         notification.category = Notification.CATEGORY_TRANSPORT
         notification.visibility = Notification.VISIBILITY_PUBLIC
@@ -475,12 +479,35 @@ private class VelvetMediaNotificationProvider(
             notification.flags = notification.flags and Notification.FLAG_ONGOING_EVENT.inv()
         }
 
+        val extras = notification.extras ?: Bundle().also { notification.extras = it }
+
+        // Android 16 (API 36+) Live Updates / Promoted Ongoing notification metadata:
+        // Adopted by OriginOS 6, One UI 8 Now Bar, HyperOS 3, and stock Android 16 SystemUI.
+        if (Build.VERSION.SDK_INT >= 36) {
+            extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, isPlaying)
+            if (trackTitle.isNotEmpty()) {
+                extras.putCharSequence(EXTRA_SHORT_CRITICAL_TEXT, trackTitle.take(MAX_CRITICAL_TEXT_LEN))
+            }
+        }
+
+        // Vivo / iQOO OriginOS SuperX media capsule hints.
         if (isVivoOrIqoo) {
-            val extras = notification.extras ?: Bundle().also { notification.extras = it }
+            extras.putBoolean("vivo.notification.superx.enable", true)
             extras.putString("notification.superx.scene", "MUSIC")
             extras.putInt("notification.superx.operation", if (isPlaying) 1 else 2)
-            extras.putBoolean("vivo.notification.superx.enable", true)
+            if (trackTitle.isNotEmpty()) {
+                extras.putString("notification.superx.title", trackTitle)
+            }
+            if (trackArtist.isNotEmpty()) {
+                extras.putString("notification.superx.content", trackArtist)
+            }
         }
         return mediaNotification
+    }
+
+    private companion object {
+        const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+        const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
+        const val MAX_CRITICAL_TEXT_LEN = 22
     }
 }
