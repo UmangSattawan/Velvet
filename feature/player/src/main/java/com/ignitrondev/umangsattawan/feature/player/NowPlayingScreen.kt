@@ -84,22 +84,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ignitrondev.umangsattawan.core.designsystem.component.AmbientBackdrop
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassIconButton
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassLayers
-import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSlider
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlowingArtwork
-import com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled
 import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetOrbitalLoader
+import com.ignitrondev.umangsattawan.core.designsystem.component.YumaElasticSlider
 import com.ignitrondev.umangsattawan.core.designsystem.component.prefetchArtworkAndWash
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.umangsattawan.core.designsystem.motion.pressScale
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.umangsattawan.core.designsystem.theme.PlayerPaletteExtractor
 import com.ignitrondev.umangsattawan.core.share.ShareCard
 import com.ignitrondev.umangsattawan.core.share.ShareSheet
 import com.ignitrondev.umangsattawan.core.ui.MessageState
 import com.ignitrondev.umangsattawan.core.ui.formatDuration
 import com.ignitrondev.umangsattawan.domain.model.ArtistRef
-import com.ignitrondev.umangsattawan.domain.model.Lyrics
 import com.ignitrondev.umangsattawan.domain.model.MusicTrack
 import com.ignitrondev.umangsattawan.domain.player.RepeatMode
 import kotlinx.coroutines.delay
@@ -147,13 +146,14 @@ fun NowPlayingScreen(
     val context = LocalContext.current
     val lyrics = (lyricsState as? LyricsUiState.Shown)?.lyrics
 
-    // Proactively prefetch next & previous queue track artworks + washes in RAM so song skipping
+    // Proactively prefetch next & previous queue track artworks + washes + palettes in RAM so song skipping
     // swaps covers & ambient backdrops instantaneously with zero black flash.
     LaunchedEffect(state.currentIndex, state.queue.size) {
         val nextUri = state.queue.getOrNull(state.currentIndex + 1)?.artworkUri
         val prevUri = state.queue.getOrNull(state.currentIndex - 1)?.artworkUri
         prefetchArtworkAndWash(context, nextUri)
         prefetchArtworkAndWash(context, prevUri)
+        PlayerPaletteExtractor.prewarmNext(context, nextUri)
     }
 
     var sharing by remember { mutableStateOf(false) }
@@ -174,13 +174,10 @@ fun NowPlayingScreen(
         )
     }
 
-    // Lyrics ONLY open on user tap; auto-close when switching to a track without lyrics.
+    // Sticky user preference for Lyrics view: once opened by tapping the Lyrics button,
+    // skipping to another song automatically displays lyrics if the new song has lyrics,
+    // or falls back to the album cover if the new song has no lyrics.
     var lyricsOpen by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(track.id, lyricsState) {
-        if (lyricsState is LyricsUiState.Unavailable || lyricsState is LyricsUiState.Failed) {
-            lyricsOpen = false
-        }
-    }
     val showingLyrics = lyricsOpen && lyrics != null
 
     BackHandler(enabled = studyModeOpen || moreOpen || queueOpen || showingLyrics) {
@@ -192,7 +189,6 @@ fun NowPlayingScreen(
         }
     }
 
-    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
     val morphSpec: FiniteAnimationSpec<Float> =
         if (motion.reducedMotion) snap() else spring(dampingRatio = 0.84f, stiffness = 310f)
     val lyricsProgressState = animateFloatAsState(
@@ -202,7 +198,6 @@ fun NowPlayingScreen(
     )
     val lyricsProgress = remember { { lyricsProgressState.value.coerceIn(0f, 1f) } }
     val showTopBar by remember { derivedStateOf { lyricsProgress() < 0.99f } }
-    val showLyricsHeader by remember { derivedStateOf { lyricsProgress() > 0.01f } }
     val showArtwork by remember { derivedStateOf { lyricsProgress() < 0.98f } }
     val showLyricsStage by remember(lyrics) { derivedStateOf { lyrics != null && lyricsProgress() > 0.01f } }
 
@@ -218,9 +213,9 @@ fun NowPlayingScreen(
     // popup, sheet, lyrics, or landscape mode is active.
     val overlayBlockingArtwork = moreOpen || queueOpen || showingLyrics || studyModeOpen || sharing
 
-    // Smooth iOS frosted backdrop blur behind Queue & More glass popups on Android 12+
+    // Always blur the background behind ANY popup (Queue, More, Share) regardless of Liquid Glass toggle
     val overlayBlurDp by animateDpAsState(
-        targetValue = if ((moreOpen || queueOpen) && liquidGlassEnabled) 18.dp else 0.dp,
+        targetValue = if (moreOpen || queueOpen || sharing) 18.dp else 0.dp,
         animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 360f),
         label = "popupBackdropBlur",
     )
@@ -261,34 +256,27 @@ fun NowPlayingScreen(
                         .windowInsetsPadding(WindowInsets.systemBars)
                         .padding(horizontal = spacing.screenGutter),
                 ) {
-                    // Top Bar smoothly cross-fades with minimal floating Close button when lyrics slide UP
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(HeaderHeight),
-                    ) {
-                        if (showTopBar) {
-                            PlayerTopBar(
-                                onCollapse = onCollapse,
-                                onOpenStudyMode = { studyModeOpen = true },
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = (1f - lyricsProgress() * 1.45f).coerceIn(0f, 1f)
-                                },
-                            )
-                        }
-                        if (showLyricsHeader) {
-                            LyricsTopHeader(
-                                onClose = { lyricsOpen = false },
-                                modifier = Modifier.graphicsLayer {
-                                    val p = lyricsProgress()
-                                    alpha = ((p - 0.12f) / 0.88f).coerceIn(0f, 1f)
-                                    translationY = (1f - p) * 20f
-                                },
-                            )
+                    // Top Bar smoothly collapses when lyrics open so the pinned lyrics track header
+                    // sits comfortably below the status bar with clean breathing room.
+                    CollapsibleBlock(progress = lyricsProgress) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(HeaderHeight),
+                        ) {
+                            if (showTopBar) {
+                                PlayerTopBar(
+                                    onCollapse = onCollapse,
+                                    onOpenStudyMode = { studyModeOpen = true },
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = (1f - lyricsProgress() * 1.45f).coerceIn(0f, 1f)
+                                    },
+                                )
+                            }
                         }
                     }
 
-                    // Center Stage: Album Artwork (fades out cleanly in full-bleed Video Mode) <-> Synced Lyrics
+                    // Center Stage: Album Artwork <-> Pinned Track Header + Synced Lyrics
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -296,12 +284,7 @@ fun NowPlayingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (showLyricsStage && lyrics != null) {
-                            SyncedLyricsHost(
-                                lyrics = lyrics,
-                                positionMsFlow = viewModel.positionMs,
-                                durationMs = state.durationMs,
-                                isPlaying = state.isPlaying,
-                                onSeek = viewModel::seekTo,
+                            Column(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
@@ -309,7 +292,29 @@ fun NowPlayingScreen(
                                         alpha = p
                                         translationY = (1f - p) * slideOffsetPx
                                     },
-                            )
+                            ) {
+                                Spacer(modifier = Modifier.height(22.dp))
+                                LyricsTopHeader(
+                                    track = track,
+                                    onTapHeader = { lyricsOpen = false },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = spacing.sm),
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                YumaKaraokeView(
+                                    track = track,
+                                    lyrics = lyrics,
+                                    positionMsFlow = viewModel.positionMs,
+                                    durationMs = state.durationMs,
+                                    isPlaying = state.isPlaying,
+                                    onSeek = viewModel::seekTo,
+                                    romanizeLine = viewModel::romanize,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                )
+                            }
                         }
 
                         if (showArtwork) {
@@ -451,11 +456,12 @@ fun NowPlayingScreen(
                             }
                         }
 
-                        // Seek Bar + Timestamps (isolated progress collection — zero parent recomposition)
+                        // Seek Bar + Timestamps (always pure white timeline for crisp contrast on every cover)
                         PlayerSeekSection(
                             trackId = track.id,
                             positionMsFlow = viewModel.positionMs,
                             durationMs = state.durationMs,
+                            accentColor = Color.White,
                             onSeek = viewModel::seekTo,
                         )
 
@@ -658,20 +664,67 @@ private fun PlayerTopBar(
 
 @Composable
 private fun LyricsTopHeader(
-    onClose: () -> Unit,
+    track: MusicTrack,
+    onTapHeader: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
-        GlassIconButton(
-            icon = AuralisIcons.Close,
-            contentDescription = stringResource(R.string.feature_player_close_lyrics),
-            onClick = onClose,
-            size = 44.dp,
-            style = GlassStyle.Floating,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .testTag("player_close_lyrics_button"),
+    val colors = AuralisTheme.colors
+    val posterShape = remember { RoundedCornerShape(14.dp) }
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.feature_player_close_lyrics),
+                onClick = onTapHeader,
+            )
+            .padding(vertical = 4.dp)
+            .testTag("lyrics_pinned_track_header"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        GlowingArtwork(
+            uri = track.artworkUri,
+            contentDescription = track.title,
+            shape = posterShape,
+            modifier = Modifier.size(56.dp),
         )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = track.title,
+                style = AuralisTheme.typography.nowPlayingTitle.copy(
+                    fontSize = 19.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.3).sp,
+                ),
+                color = colors.contentPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .basicMarquee(iterations = Int.MAX_VALUE, velocity = 30.dp),
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = track.artistNames.ifBlank { "Velvet" },
+                style = AuralisTheme.typography.body.copy(
+                    fontSize = 14.5.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = colors.contentSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -729,31 +782,6 @@ private fun ClickableArtistsRow(
             }
         }
     }
-}
-
-@Composable
-private fun SyncedLyricsHost(
-    lyrics: Lyrics,
-    positionMsFlow: StateFlow<Long>,
-    durationMs: Long,
-    isPlaying: Boolean,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
-    LyricsStage(
-        lyrics = lyrics,
-        positionMs = positionMs,
-        durationMs = durationMs,
-        isPlaying = isPlaying,
-        expand = { 1f },
-        expanded = true,
-        topInset = 0f,
-        bottomInset = { 0f },
-        onSeek = onSeek,
-        onExpand = {},
-        modifier = modifier,
-    )
 }
 
 @Composable
@@ -819,6 +847,7 @@ private fun PlayerSeekSection(
     trackId: String,
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
+    accentColor: Color,
     onSeek: (Long) -> Unit,
 ) {
     val colors = AuralisTheme.colors
@@ -856,7 +885,7 @@ private fun PlayerSeekSection(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        GlassSlider(
+        YumaElasticSlider(
             valueProvider = fractionProvider,
             onValueChange = { dragFraction = it },
             onValueChangeFinished = {
@@ -869,6 +898,7 @@ private fun PlayerSeekSection(
                 dragFraction = null
             },
             contentDescription = stringResource(R.string.feature_player_seek),
+            accentColor = accentColor,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(

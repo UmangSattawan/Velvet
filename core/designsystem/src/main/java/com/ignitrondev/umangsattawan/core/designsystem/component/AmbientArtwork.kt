@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
@@ -45,6 +46,7 @@ import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
+import coil3.toBitmap
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
 
 /**
@@ -74,12 +76,12 @@ fun AmbientBackdrop(uri: String?, modifier: Modifier = Modifier, vivid: Boolean 
     val scrimGradient = remember(vivid, colors.scrim, colors.background) {
         val stops = if (vivid) {
             listOf(
-                colors.scrim.copy(alpha = colors.scrim.alpha * 0.34f),
-                colors.scrim.copy(alpha = colors.scrim.alpha * 0.64f),
-                colors.scrim.copy(alpha = colors.scrim.alpha * 1.32f),
+                Color.Black.copy(alpha = 0.38f),
+                Color.Black.copy(alpha = 0.54f),
+                colors.background.copy(alpha = 0.90f),
             )
         } else {
-            listOf(colors.scrim.copy(alpha = 0.25f), colors.scrim, colors.background)
+            listOf(colors.scrim.copy(alpha = 0.28f), colors.scrim, colors.background)
         }
         Brush.verticalGradient(stops)
     }
@@ -105,7 +107,7 @@ fun AmbientBackdrop(uri: String?, modifier: Modifier = Modifier, vivid: Boolean 
                     bitmap = currentWash,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.Low,
+                    filterQuality = FilterQuality.Medium,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = WASH_ALPHA },
@@ -116,15 +118,16 @@ fun AmbientBackdrop(uri: String?, modifier: Modifier = Modifier, vivid: Boolean 
     }
 }
 
-private const val WASH_ALPHA = 0.88f
+private const val WASH_ALPHA = 0.74f
 
 /**
- * Clean 1:1 square hero artwork for Now Playing — Spotify-inspired framing with Velvet's glass rim:
+ * Clean 1:1 square hero artwork for Now Playing — Spotify-inspired framing with Velvet's inner glass glow:
  * - Retains the previous song's cover smoothly until the next track's cover finishes loading,
  *   completely eliminating any black screen / blank flash when skipping tracks.
  * - Shares the exact RAM memoryCacheKey with Mini-Player & Home so collapsing the player is instant.
  * - Detects 4:3 YouTube thumbnails (`hqdefault.jpg`) that have top/bottom black letterbox bars and
  *   applies a clean crop zoom so every album cover fills edge-to-edge cleanly.
+ * - Renders a subtle inner rim glow directly inside the photo border with zero pixelated outer box halo.
  */
 @Composable
 fun GlowingArtwork(
@@ -137,6 +140,7 @@ fun GlowingArtwork(
     val context = LocalContext.current
     var cropZoom by remember { mutableFloatStateOf(1f) }
     var retainedPainter by remember { mutableStateOf<Painter?>(null) }
+    val pinnedBitmap = remember(uri) { uri?.let(ArtworkWash::cachedCover) }
     val syncCachedPainter = remember(uri, context) {
         uri?.let { key ->
             runCatching {
@@ -154,6 +158,22 @@ fun GlowingArtwork(
         animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
         label = "artworkCropZoom",
     )
+    val innerRimBrush = remember {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = 0.18f),
+            ),
+        )
+    }
+    val innerGlowOverlay = remember {
+        Brush.radialGradient(
+            0.0f to Color.Transparent,
+            0.72f to Color.Transparent,
+            1.0f to Color.White.copy(alpha = 0.10f),
+        )
+    }
 
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight)
@@ -161,17 +181,27 @@ fun GlowingArtwork(
             modifier = Modifier
                 .sizeIn(maxWidth = side, maxHeight = side)
                 .aspectRatio(1f)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = shape,
-                    ambientColor = Color.Black.copy(alpha = 0.65f),
-                    spotColor = Color.Black.copy(alpha = 0.75f),
-                )
                 .clip(shape)
-                .border(1.dp, Color.White.copy(alpha = 0.14f), shape),
+                .border(1.2.dp, innerRimBrush, shape),
         ) {
-            ArtworkFallback()
-            if (underPainter != null) {
+            if (pinnedBitmap == null && underPainter == null) {
+                ArtworkFallback()
+            }
+            if (pinnedBitmap != null) {
+                val rawRatio = if (pinnedBitmap.height > 0) pinnedBitmap.width.toFloat() / pinnedBitmap.height.toFloat() else 1f
+                val pinnedZoom = if (rawRatio in 1.25f..1.42f) 1.35f else 1f
+                Image(
+                    bitmap = pinnedBitmap,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = pinnedZoom
+                            scaleY = pinnedZoom
+                        },
+                )
+            } else if (underPainter != null) {
                 Image(
                     painter = underPainter,
                     contentDescription = null,
@@ -184,7 +214,7 @@ fun GlowingArtwork(
                         },
                 )
             }
-            if (uri != null) {
+            if (uri != null && pinnedBitmap == null) {
                 val request = remember(uri, context) {
                     ImageRequest.Builder(context)
                         .data(uri)
@@ -203,11 +233,13 @@ fun GlowingArtwork(
                     fallback = underPainter,
                     onSuccess = { result ->
                         retainedPainter = result.painter
+                        runCatching {
+                            val bmp = result.result.image.toBitmap().asImageBitmap()
+                            ArtworkWash.putCover(uri, bmp)
+                        }
                         val size = result.painter.intrinsicSize
                         if (size.width > 0f && size.height > 0f) {
                             val raw = size.width / size.height
-                            // Classic YouTube 4:3 thumbnails (480x360) have black bars top & bottom;
-                            // zooming slightly crops out all letterbox bands cleanly.
                             cropZoom = if (raw in 1.25f..1.42f) 1.35f else 1f
                         }
                     },
@@ -219,6 +251,12 @@ fun GlowingArtwork(
                         },
                 )
             }
+            // Subtle inner photo edge glow for depth without any external pixelated halo
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(innerGlowOverlay),
+            )
         }
     }
 }

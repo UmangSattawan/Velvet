@@ -14,6 +14,7 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -88,9 +89,12 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.LocalBottomChro
 import com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled
 import com.ignitrondev.umangsattawan.core.designsystem.component.glassNavigationBarPadding
 import com.ignitrondev.umangsattawan.core.designsystem.component.prefetchArtworkAndWash
+import com.ignitrondev.umangsattawan.core.designsystem.component.yumaSheetBackdropRecession
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.umangsattawan.core.designsystem.motion.pressScale
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.umangsattawan.core.designsystem.theme.LocalDisableAnimations
+import com.ignitrondev.umangsattawan.core.designsystem.theme.YumaMotion
 import com.ignitrondev.umangsattawan.domain.player.PlaybackError
 import com.ignitrondev.umangsattawan.feature.browse.navigation.navigateToArtist
 import com.ignitrondev.umangsattawan.feature.player.NowPlayingScreen
@@ -150,13 +154,19 @@ fun AuralisApp(
         }
     }
     val containerCorner by animateDpAsState(if (showPlayer) 0.dp else MiniPlayerHeight / 2, motion.fade(), label = "player corner")
+    val artworkCorner by animateDpAsState(if (showPlayer) 18.dp else 8.dp, motion.fade(), label = "artwork corner")
     val availableUpdate by appViewModel.availableUpdate.collectAsStateWithLifecycle()
     val updatePromptVisible by appViewModel.updatePromptVisible.collectAsStateWithLifecycle()
     val showUpdatePopup = updatePromptVisible && availableUpdate != null
-    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val disableAnimations = LocalDisableAnimations.current || motion.reducedMotion
+    val playerRecessionProgress by animateFloatAsState(
+        targetValue = if (showPlayer) 1f else 0f,
+        animationSpec = YumaMotion.morphSpring(disableAnimations),
+        label = "playerSheetBackdropRecession",
+    )
     val updateBackdropBlurDp by animateDpAsState(
-        targetValue = if (showUpdatePopup && liquidGlassEnabled) 14.dp else 0.dp,
-        animationSpec = if (motion.reducedMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.85f, stiffness = 360f),
+        targetValue = if (showUpdatePopup) 16.dp else 0.dp,
+        animationSpec = if (disableAnimations) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.85f, stiffness = 360f),
         label = "updatePopupBackdropBlur",
     )
 
@@ -172,7 +182,11 @@ fun AuralisApp(
                     },
                 ),
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            ) {
             GlassLayers(
                 modifier = Modifier
                     .fillMaxSize()
@@ -267,7 +281,11 @@ fun AuralisApp(
                                     uri = current.artworkUri,
                                     contentDescription = null,
                                     shape = AuralisTheme.shapes.small,
-                                    modifier = Modifier.sharedArtwork(this@SharedTransitionLayout, this@AnimatedVisibility),
+                                    modifier = Modifier.sharedArtwork(
+                                        shared = this@SharedTransitionLayout,
+                                        visibility = this@AnimatedVisibility,
+                                        clipShape = RoundedCornerShape(artworkCorner),
+                                    ),
                                 )
                             },
                             modifier = Modifier
@@ -333,11 +351,24 @@ fun AuralisApp(
                     }
                 },
             ) {
+                val sessionMenuBlurDp by animateDpAsState(
+                    targetValue = if (showSessionMenu && track != null && !showPlayer) 14.dp else 0.dp,
+                    animationSpec = if (disableAnimations) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.85f, stiffness = 360f),
+                    label = "sessionMenuBackdropBlur",
+                )
                 CompositionLocalProvider(LocalBottomChromePadding provides chromePadding) {
                     AuralisNavHost(
                         navController = navController,
                         player = player,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && sessionMenuBlurDp > 0.5.dp) {
+                                    Modifier.blur(sessionMenuBlurDp)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     )
                 }
             }
@@ -356,6 +387,7 @@ fun AuralisApp(
                             shared = this@SharedTransitionLayout,
                             visibility = this@AnimatedVisibility,
                             renderInOverlay = renderInOverlay,
+                            clipShape = RoundedCornerShape(artworkCorner),
                         )
                     },
                     revealModifier = Modifier.animateEnterExit(enter = motion.reveal, exit = motion.conceal),
@@ -486,13 +518,18 @@ private fun Modifier.sharedContainer(
     shared: SharedTransitionScope,
     visibility: AnimatedVisibilityScope,
     clip: RoundedCornerShape,
-): Modifier = with(shared) {
-    this@sharedContainer.sharedBounds(
-        sharedContentState = rememberSharedContentState(SHARED_PLAYER),
-        animatedVisibilityScope = visibility,
-        boundsTransform = AuralisTheme.motion.sharedBounds,
-        clipInOverlayDuringTransition = OverlayClip(clip),
-    )
+): Modifier {
+    if (LocalDisableAnimations.current || AuralisTheme.motion.reducedMotion) {
+        return this
+    }
+    return with(shared) {
+        this@sharedContainer.sharedBounds(
+            sharedContentState = rememberSharedContentState(SHARED_PLAYER),
+            animatedVisibilityScope = visibility,
+            boundsTransform = AuralisTheme.motion.sharedBounds,
+            clipInOverlayDuringTransition = OverlayClip(clip),
+        )
+    }
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -501,16 +538,21 @@ private fun Modifier.sharedArtwork(
     shared: SharedTransitionScope,
     visibility: AnimatedVisibilityScope,
     renderInOverlay: Boolean = true,
-): Modifier =
-    with(shared) {
+    clipShape: RoundedCornerShape = RoundedCornerShape(10.dp),
+): Modifier {
+    if (LocalDisableAnimations.current || AuralisTheme.motion.reducedMotion) {
+        return this
+    }
+    return with(shared) {
         this@sharedArtwork.sharedElement(
             sharedContentState = rememberSharedContentState(SHARED_ARTWORK),
             animatedVisibilityScope = visibility,
             boundsTransform = AuralisTheme.motion.sharedBounds,
             renderInOverlayDuringTransition = renderInOverlay,
-            clipInOverlayDuringTransition = NoOverlayClip,
+            clipInOverlayDuringTransition = OverlayClip(clipShape),
         )
     }
+}
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 private object NoOverlayClip : SharedTransitionScope.OverlayClip {

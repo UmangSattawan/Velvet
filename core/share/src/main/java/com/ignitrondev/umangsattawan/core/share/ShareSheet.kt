@@ -60,6 +60,16 @@ fun ShareSheet(card: ShareCard, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window?.attributes = window?.attributes?.apply {
+                    blurBehindRadius = 48
+                }
+            }
+        }
         BackHandler(onBack = onDismiss)
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -162,4 +172,4 @@ fun ShareSheet(card: ShareCard, onDismiss: () -> Unit) {
     }
 }
 
-private const val SCRIM_ALPHA = 0.96f
+private const val SCRIM_ALPHA = 0.78f

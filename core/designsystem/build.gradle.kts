@@ -15,6 +15,9 @@ dependencies {
 
     // Optional real-time Liquid Glass refraction/blur (toggleable in Settings -> Appearance).
     implementation(libs.backdrop)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.palette.ktx)
+    implementation(libs.androidx.graphics.shapes)
 
     // Artwork loading. Images come from YouTube image hosts only.
     implementation(libs.coil.compose)

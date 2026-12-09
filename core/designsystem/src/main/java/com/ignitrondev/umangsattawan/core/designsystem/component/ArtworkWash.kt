@@ -110,21 +110,31 @@ internal object ArtworkWash {
 
     private val cache = LruCache<String, ImageBitmap>(24)
     private val gradientCache = LruCache<String, ArtworkGradientColors>(32)
+    private val coverCache = LruCache<String, ImageBitmap>(32)
 
     fun cached(uri: String): ImageBitmap? = cache.get(uri)
 
     fun cachedGradient(uri: String): ArtworkGradientColors? = gradientCache.get(uri)
 
+    fun cachedCover(uri: String): ImageBitmap? = coverCache.get(uri)
+
+    fun putCover(uri: String, bitmap: ImageBitmap) {
+        coverCache.put(uri, bitmap)
+    }
+
     suspend fun load(context: Context, uri: String): ImageBitmap? = try {
         val request = ImageRequest.Builder(context)
             .data(uri)
-            .size(SOURCE_WIDTH * 16)
+            .memoryCacheKey(uri)
+            .precision(Precision.INEXACT)
             .allowHardware(false)
             .build()
         val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image
         image?.let {
             withContext(Dispatchers.Default) {
-                val tiny = Bitmap.createScaledBitmap(it.toBitmap(), SOURCE_WIDTH, SOURCE_HEIGHT, true)
+                val fullBitmap = it.toBitmap()
+                coverCache.put(uri, fullBitmap.asImageBitmap())
+                val tiny = Bitmap.createScaledBitmap(fullBitmap, SOURCE_WIDTH, SOURCE_HEIGHT, true)
                 val topPixel = tiny.getPixel(SOURCE_WIDTH / 2, SOURCE_HEIGHT / 4)
                 val bottomPixel = tiny.getPixel(SOURCE_WIDTH / 2, (SOURCE_HEIGHT * 3) / 4)
                 gradientCache.put(

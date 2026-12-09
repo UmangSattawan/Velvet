@@ -13,9 +13,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Root theme for Auralis. Provides the Auralis tokens and a Material 3 theme built from them,
@@ -34,8 +36,10 @@ fun AuralisTheme(
         ThemeMode.System -> isSystemInDarkTheme()
     }
     val colors = if (dark) DarkAuralisColors else LightAuralisColors
-    val reducedMotion = rememberReducedMotion()
-    val motion = remember(reducedMotion) { AuralisMotion(reducedMotion) }
+    val systemReducedMotion = rememberReducedMotion()
+    val userAnimationsDisabled by AppearancePreferences.animationsDisabled.collectAsStateWithLifecycle()
+    val disableAnimations = systemReducedMotion || userAnimationsDisabled
+    val motion = remember(disableAnimations) { AuralisMotion(disableAnimations) }
     val colorScheme = remember(colors) { colors.toMaterialColorScheme() }
 
     CompositionLocalProvider(
@@ -44,6 +48,7 @@ fun AuralisTheme(
         LocalAuralisShapes provides DefaultAuralisShapes,
         LocalAuralisSpacing provides DefaultAuralisSpacing,
         LocalAuralisMotion provides motion,
+        LocalDisableAnimations provides disableAnimations,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

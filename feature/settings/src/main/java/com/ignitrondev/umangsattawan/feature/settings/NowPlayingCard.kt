@@ -54,7 +54,11 @@ import com.ignitrondev.umangsattawan.core.ui.formatDuration
  * that does nothing.
  */
 @Composable
-internal fun NowPlayingCard(modifier: Modifier = Modifier, viewModel: NowPlayingCardViewModel = hiltViewModel()) {
+internal fun NowPlayingCard(
+    modifier: Modifier = Modifier,
+    onPopupVisibilityChanged: (Boolean) -> Unit = {},
+    viewModel: NowPlayingCardViewModel = hiltViewModel(),
+) {
     val card by viewModel.card.collectAsStateWithLifecycle()
     val liked by viewModel.liked.collectAsStateWithLifecycle()
     val state = card ?: return
@@ -70,7 +74,12 @@ internal fun NowPlayingCard(modifier: Modifier = Modifier, viewModel: NowPlaying
                 artworkUri = state.track.artworkUri,
                 link = viewModel.shareLink(state.track),
             ),
-            onDismiss = { sharing = false },
+            onDismiss = {
+                if (sharing) {
+                    sharing = false
+                    onPopupVisibilityChanged(false)
+                }
+            },
         )
     }
     GlassLayers(
@@ -103,7 +112,12 @@ internal fun NowPlayingCard(modifier: Modifier = Modifier, viewModel: NowPlaying
                 GlassIconButton(
                     icon = AuralisIcons.Share,
                     contentDescription = stringResource(R.string.feature_settings_share_song),
-                    onClick = { sharing = true },
+                    onClick = {
+                        if (!sharing) {
+                            sharing = true
+                            onPopupVisibilityChanged(true)
+                        }
+                    },
                 )
                 liked?.let { isLiked ->
                     // Liked is shown by shape (filled or outline), never by colour (spec 8.2.1).

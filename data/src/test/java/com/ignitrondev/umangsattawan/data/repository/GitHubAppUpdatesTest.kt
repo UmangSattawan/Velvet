@@ -149,6 +149,44 @@ class GitHubAppUpdatesTest {
         assertFalse(updates.promptVisible.value)
     }
 
+    @Test
+    fun extractsReleaseMediaFromBodyAndBinaryAssetsWithoutLeakingUrls() {
+        val payload = """
+            {
+              "tag_name": "v1.0.6",
+              "html_url": "https://github.com/UmangSattawan/Velvet/releases/tag/v1.0.6",
+              "body": "<img width=\"500\" alt=\"New Home UI\" src=\"https://github.com/user-attachments/assets/1111-2222\" />\n- Fixed Quick Picks stability",
+              "draft": false,
+              "assets": [
+                {
+                  "name": "Velvet-v1.0.6.apk",
+                  "content_type": "application/vnd.android.package-archive",
+                  "browser_download_url": "https://github.com/UmangSattawan/Velvet/releases/download/v1.0.6/Velvet-v1.0.6.apk"
+                },
+                {
+                  "name": "Lyrics_Demo.mp4",
+                  "content_type": "video/mp4",
+                  "browser_download_url": "https://github.com/UmangSattawan/Velvet/releases/download/v1.0.6/Lyrics_Demo.mp4"
+                },
+                {
+                  "name": "Player_Card.png",
+                  "content_type": "image/png",
+                  "browser_download_url": "https://github.com/UmangSattawan/Velvet/releases/download/v1.0.6/Player_Card.png"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val release = parseGitHubLatestRelease(payload)
+        assertNotNull(release)
+        assertEquals(listOf("Fixed Quick Picks stability"), release!!.notes.map { it.text })
+        assertEquals(3, release.media.size)
+        assertEquals("https://github.com/user-attachments/assets/1111-2222", release.media[0].url)
+        assertEquals("New Home UI", release.media[0].caption)
+        assertEquals("Lyrics Demo", release.media[1].caption)
+        assertEquals("Player Card", release.media[2].caption)
+    }
+
     private class FakeReleaseRepository(
         private val block: suspend () -> List<AppRelease>,
     ) : AppReleaseRepository {

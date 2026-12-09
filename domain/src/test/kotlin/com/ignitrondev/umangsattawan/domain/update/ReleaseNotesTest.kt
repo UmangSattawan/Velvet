@@ -46,4 +46,41 @@ class ReleaseNotesTest {
         assertEquals(emptyList<ReleaseNote>(), parseReleaseNotes("Beta release of Auralis."))
         assertEquals(listOf(n("A")), parseReleaseNotes("Auralis release.\n- A"))
     }
+
+    @Test
+    fun extractsGithubAttachedPhotosAndVideosWithZeroRawUrlsInNotes(): Unit {
+        val body = """
+            ### Highlights
+            - New centered lyrics header
+            <img width="1080" height="2400" alt="Lyrics preview" src="https://github.com/user-attachments/assets/abc-123-photo" />
+            ![Screenshot](https://user-images.githubusercontent.com/12345/shot.png)
+            https://github.com/user-attachments/assets/def-456-attachment
+            https://cdn.example.com/demo.mp4
+            - Check [Release Guide](https://example.com/guide) for details https://example.com/extra
+        """.trimIndent()
+
+        val parsed = parseReleaseBody(body)
+
+        assertEquals(
+            listOf(
+                ReleaseMedia("https://user-images.githubusercontent.com/12345/shot.png", ReleaseMediaType.IMAGE, caption = null),
+                ReleaseMedia("https://github.com/user-attachments/assets/abc-123-photo", ReleaseMediaType.IMAGE, caption = "Lyrics preview"),
+                ReleaseMedia("https://github.com/user-attachments/assets/def-456-attachment", ReleaseMediaType.IMAGE, caption = null),
+                ReleaseMedia("https://cdn.example.com/demo.mp4", ReleaseMediaType.VIDEO, caption = null),
+            ),
+            parsed.media,
+        )
+        assertEquals(
+            listOf(
+                h("Highlights"),
+                n("New centered lyrics header"),
+                n("Check Release Guide for details"),
+            ),
+            parsed.notes,
+        )
+        parsed.notes.forEach { note ->
+            assertEquals("No raw http URL allowed in note: ${note.text}", false, note.text.contains("http"))
+            assertEquals("No HTML tag allowed in note: ${note.text}", false, note.text.contains("<img"))
+        }
+    }
 }

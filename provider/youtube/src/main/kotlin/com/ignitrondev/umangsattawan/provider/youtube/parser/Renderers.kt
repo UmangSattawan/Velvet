@@ -52,9 +52,13 @@ internal fun JsonElement?.watchTarget(): WatchTarget? {
 
 /** Largest thumbnail URL in a thumbnail list, wherever it sits in the renderer. */
 internal fun JsonElement?.largestThumbnail(): String? {
-    val list = this.path("musicThumbnailRenderer", "thumbnail").arr("thumbnails")
+    val list = this.path("thumbnailRenderer", "musicThumbnailRenderer", "thumbnail").arr("thumbnails")
+        ?: this.path("musicThumbnailRenderer", "thumbnail").arr("thumbnails")
+        ?: this.path("thumbnail", "musicThumbnailRenderer", "thumbnail").arr("thumbnails")
+        ?: this.path("foregroundThumbnail", "musicThumbnailRenderer", "thumbnail").arr("thumbnails")
         ?: this.obj("thumbnail").arr("thumbnails")
         ?: this.arr("thumbnails")
+        ?: this?.findObjects("thumbnails")?.firstOrNull()?.arr("thumbnails")
     return list.objects()
         .maxByOrNull { (it.str("width")?.toIntOrNull() ?: 0) * (it.str("height")?.toIntOrNull() ?: 0) }
         ?.str("url")
@@ -62,15 +66,21 @@ internal fun JsonElement?.largestThumbnail(): String? {
 }
 
 /**
- * Google image URLs carry their size in the path ("=w120-h120-…"). Ask for a larger square so
- * artwork stays sharp on large surfaces. Other URLs are returned unchanged.
+ * Google image URLs carry their size in the path ("=w120-h120-…" or "=s120-…"). Ask for a larger
+ * square so artwork stays sharp on large surfaces, and normalize protocol-relative URLs.
  */
 internal fun upscaleArtwork(url: String): String {
+    val httpsUrl = if (url.startsWith("//")) "https:$url" else url
     val sized = Regex("=w\\d+-h\\d+")
-    return if ("googleusercontent.com" in url || "ggpht.com" in url) {
-        if (sized.containsMatchIn(url)) url.replace(sized, "=w544-h544") else url
+    val sizedSquare = Regex("=s\\d+-")
+    return if ("googleusercontent.com" in httpsUrl || "ggpht.com" in httpsUrl) {
+        when {
+            sized.containsMatchIn(httpsUrl) -> httpsUrl.replace(sized, "=w544-h544")
+            sizedSquare.containsMatchIn(httpsUrl) -> httpsUrl.replace(sizedSquare, "=s544-")
+            else -> httpsUrl
+        }
     } else {
-        url
+        httpsUrl
     }
 }
 
@@ -130,7 +140,10 @@ internal fun JsonObject.responsiveListItem(
     val columns = arr("flexColumns").objects().map { it.path("musicResponsiveListItemFlexColumnRenderer", "text") }
     val titleRun = columns.firstOrNull().runs().firstOrNull()
     val title = columns.firstOrNull().text() ?: return null
-    val artwork = obj("thumbnail").largestThumbnail() ?: defaultArtwork
+    val artwork = obj("thumbnail").largestThumbnail()
+        ?: obj("thumbnailRenderer").largestThumbnail()
+        ?: largestThumbnail()
+        ?: defaultArtwork
     val explicit = hasExplicitBadge()
 
     obj("navigationEndpoint").browseTarget()?.let { target ->
@@ -207,6 +220,8 @@ internal fun JsonObject.twoRowItem(): CatalogItem? {
     val subtitleRuns = obj("subtitle").runs()
     val groups = subtitleRuns.groupsBySeparator()
     val artwork = obj("thumbnailRenderer").largestThumbnail()
+        ?: obj("thumbnail").largestThumbnail()
+        ?: largestThumbnail()
     val explicit = arr("subtitleBadges").objects().any {
         it.path("musicInlineBadgeRenderer", "icon").str("iconType") == "MUSIC_EXPLICIT_BADGE"
     }

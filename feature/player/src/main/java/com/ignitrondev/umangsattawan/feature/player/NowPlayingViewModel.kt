@@ -134,6 +134,8 @@ class NowPlayingViewModel @Inject constructor(
 
     fun retryLyrics() = lyricsRetries.update { it + 1 }
 
+    suspend fun romanize(text: String): String? = lyricsRepository.romanize(text)
+
     /** Reads the like status from the account again, for example when Now Playing opens. */
     fun refreshLike() = likeRefreshes.update { it + 1 }
 

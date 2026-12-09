@@ -39,8 +39,11 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import com.ignitrondev.umangsattawan.domain.model.MusicTrack
 import com.ignitrondev.umangsattawan.domain.repository.CatalogRepository
+import com.ignitrondev.umangsattawan.domain.repository.LyricsRepository
 import com.ignitrondev.umangsattawan.domain.repository.PlaybackSnapshotRepository
+import com.ignitrondev.umangsattawan.domain.repository.RecommendationRepository
 import com.ignitrondev.umangsattawan.provider.api.StreamException
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -75,6 +79,8 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var ui: PlaybackUi
     @Inject lateinit var snapshots: PlaybackSnapshotRepository
     @Inject lateinit var catalog: CatalogRepository
+    @Inject lateinit var recommendations: RecommendationRepository
+    @Inject lateinit var lyricsRepository: LyricsRepository
 
     private var session: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -82,6 +88,10 @@ class PlaybackService : MediaSessionService() {
     private var retriedTrackId: String? = null
     private var lastRadioSeedTrackId: String? = null
     private var radioJob: Job? = null
+    private var relatedGraphJob: Job? = null
+    private var activeTrackForTelemetry: MusicTrack? = null
+    private var activeTrackPlayStartedAtMs: Long = 0L
+    private var accumulatedPlayTimeMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -162,6 +172,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        flushPlayEventTelemetry()
         radioJob?.cancel()
         scope.cancel()
         persistence?.release()
@@ -222,8 +233,20 @@ class PlaybackService : MediaSessionService() {
 
         radioJob?.cancel()
         radioJob = scope.launch {
+            val seedTrack = player.currentMediaItem?.let(MediaItems::toTrack)
             val related = withContext(Dispatchers.IO) {
-                runCatching { catalog.relatedTracks(seedId) }.getOrDefault(emptyList())
+                val raw = runCatching { catalog.relatedTracks(seedId) }.getOrDefault(emptyList())
+                val filtered = runCatching {
+                    recommendations.filterCatalogItems(raw).filterIsInstance<MusicTrack>()
+                }.getOrDefault(raw)
+                if (filtered.isNotEmpty()) filtered
+                else if (seedTrack != null) {
+                    runCatching {
+                        recommendations.buildLocalMixQueue(listOf(seedTrack), existingIds)
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
             }
             val fresh = related
                 .asSequence()
@@ -237,11 +260,44 @@ class PlaybackService : MediaSessionService() {
             }
             val newItems = fresh.map(MediaItems::toMediaItem)
             player.addMediaItems(newItems)
-            // Prefetch the very next track so transition stays seamless
             val nextIdx = player.nextMediaItemIndex
             if (nextIdx != C.INDEX_UNSET) {
                 val nextId = player.getMediaItemAt(nextIdx).mediaId
                 launch(Dispatchers.IO) { resolver.prefetch(nextId) }
+            }
+            preloadUpcomingLyrics(player)
+        }
+    }
+
+    private fun flushPlayEventTelemetry() {
+        val track = activeTrackForTelemetry ?: return
+        if (activeTrackPlayStartedAtMs > 0L) {
+            accumulatedPlayTimeMs += (System.currentTimeMillis() - activeTrackPlayStartedAtMs).coerceAtLeast(0L)
+            activeTrackPlayStartedAtMs = 0L
+        }
+        val recordedMs = accumulatedPlayTimeMs
+        accumulatedPlayTimeMs = 0L
+        if (recordedMs >= MIN_PLAY_EVENT_MS) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { recommendations.recordPlayEvent(track, recordedMs) }
+            }
+        }
+    }
+
+    private fun preloadUpcomingLyrics(player: ExoPlayer) {
+        val currentIdx = player.currentMediaItemIndex
+        if (currentIdx == C.INDEX_UNSET) return
+        val upcoming = buildList {
+            for (offset in 1..3) {
+                val idx = currentIdx + offset
+                if (idx in 0 until player.mediaItemCount) {
+                    add(MediaItems.toTrack(player.getMediaItemAt(idx)))
+                }
+            }
+        }
+        if (upcoming.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { lyricsRepository.preload(upcoming) }
             }
         }
     }
@@ -273,9 +329,23 @@ class PlaybackService : MediaSessionService() {
 
     private inner class PlayerEvents(private val player: ExoPlayer) : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            flushPlayEventTelemetry()
+            val nextTrack = mediaItem?.let(MediaItems::toTrack)
+            activeTrackForTelemetry = nextTrack
+            activeTrackPlayStartedAtMs = if (player.isPlaying) System.currentTimeMillis() else 0L
+            accumulatedPlayTimeMs = 0L
+
             retriedTrackId = null
             errors.report(null)
             maybeEnqueueAutoRadio(player)
+            relatedGraphJob?.cancel()
+            if (nextTrack != null) {
+                relatedGraphJob = scope.launch(Dispatchers.IO) {
+                    delay(2_500L)
+                    runCatching { recommendations.ensureRelatedGraphBuilt(nextTrack) }
+                }
+            }
+            preloadUpcomingLyrics(player)
             val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: return
             val nextId = player.getMediaItemAt(next).mediaId
             scope.launch(Dispatchers.IO) { resolver.prefetch(nextId) }
@@ -283,20 +353,33 @@ class PlaybackService : MediaSessionService() {
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (timeline.isEmpty) {
+                flushPlayEventTelemetry()
+                activeTrackForTelemetry = null
                 radioJob?.cancel()
+                relatedGraphJob?.cancel()
                 lastRadioSeedTrackId = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 return
             }
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 maybeEnqueueAutoRadio(player)
+                preloadUpcomingLyrics(player)
             }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
+                if (activeTrackForTelemetry == null) {
+                    activeTrackForTelemetry = player.currentMediaItem?.let(MediaItems::toTrack)
+                }
+                if (activeTrackPlayStartedAtMs == 0L) {
+                    activeTrackPlayStartedAtMs = System.currentTimeMillis()
+                }
                 errors.report(null)
                 maybeEnqueueAutoRadio(player)
+            } else if (activeTrackPlayStartedAtMs > 0L) {
+                accumulatedPlayTimeMs += (System.currentTimeMillis() - activeTrackPlayStartedAtMs).coerceAtLeast(0L)
+                activeTrackPlayStartedAtMs = 0L
             }
         }
 
@@ -318,6 +401,7 @@ class PlaybackService : MediaSessionService() {
         const val NOTIFICATION_CHANNEL_ID = "velvet_media_playback_v2"
         const val AUTO_RADIO_THRESHOLD = 3
         const val AUTO_RADIO_BATCH_SIZE = 18
+        const val MIN_PLAY_EVENT_MS = 5_000L
     }
 }
 

@@ -205,20 +205,23 @@ class YouTubeMusicProvider internal constructor(
     }
 
     /**
-     * Searches YouTube Music including full lyrics phrases. When a multi-word query (such as pasted
-     * or typed song lyrics) yields few or no direct track hits on the unfiltered tab, also queries
-     * YouTube Music's Songs & Videos filters and merges matching tracks seamlessly.
+     * Searches YouTube Music with parallel unfiltered + Songs-filtered queries and query-token
+     * relevance ranking so exact song matches always appear at the top and unrelated noise is filtered.
      */
     override suspend fun search(query: String): SearchResults = request("search") {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             return@request SearchResults(trimmed, null, emptyList(), emptyList(), emptyList(), emptyList())
         }
-        val base = SearchParser.parse(trimmed, session.innerTube.search(MUSIC_CLIENT, query = trimmed).toJson("search"))
         val wordCount = trimmed.split(Regex("\\s+")).count { it.isNotBlank() }
-        if (base.tracks.size >= 4 || wordCount < 2) return@request base
 
         coroutineScope {
+            val baseJob = async {
+                SearchParser.parse(
+                    trimmed,
+                    session.innerTube.search(MUSIC_CLIENT, query = trimmed).toJson("search"),
+                )
+            }
             val songsJob = async {
                 runCatching {
                     SearchParser.parse(
@@ -245,15 +248,73 @@ class YouTubeMusicProvider internal constructor(
                     emptyList()
                 }
             }
-            val extraTracks = songsJob.await() + videosJob.await()
-            val topId = (base.topResult as? MusicTrack)?.id
-            val merged = (base.tracks + extraTracks)
+
+            val base = baseJob.await()
+            val songTracks = songsJob.await()
+            val videoTracks = videosJob.await()
+            val topTrack = base.topResult as? MusicTrack
+            val merged = (listOfNotNull(topTrack) + songTracks + base.tracks + videoTracks)
                 .distinctBy { it.id }
-                .filterNot { it.id == topId }
-            val ordered = merged.filterNot { it.isVideo } + merged.filter { it.isVideo }
-            base.copy(tracks = ordered)
+
+            val ranked = rankAndFilterSearchTracks(merged, trimmed)
+            val bestTopResult = when {
+                base.topResult is MusicTrack && ranked.isNotEmpty() -> ranked.first()
+                else -> base.topResult
+            }
+            val topId = (bestTopResult as? MusicTrack)?.id
+            base.copy(
+                topResult = bestTopResult,
+                tracks = ranked.filterNot { it.id == topId },
+            )
         }
     }
+
+    private fun rankAndFilterSearchTracks(tracks: List<MusicTrack>, rawQuery: String): List<MusicTrack> {
+        if (tracks.isEmpty() || rawQuery.isBlank()) return tracks
+        val normQuery = normalizeSearchText(rawQuery)
+        val queryTokens = normQuery.split(" ").filter { it.isNotBlank() }
+        if (queryTokens.isEmpty()) return tracks
+
+        val scored = tracks.mapIndexed { originalIndex, track ->
+            val normTitle = normalizeSearchText(track.title)
+            val normArtists = normalizeSearchText(track.artistNames)
+            val normAlbum = normalizeSearchText(track.album?.title.orEmpty())
+            val combinedMeta = "$normTitle $normArtists $normAlbum"
+
+            var score = 0
+            if (normTitle == normQuery) score += 130
+            if ("$normTitle $normArtists" == normQuery || "$normArtists $normTitle" == normQuery) score += 150
+            if (normTitle.startsWith(normQuery)) score += 75
+            else if (normQuery in normTitle) score += 48
+
+            val titleMatches = queryTokens.count { token -> token in normTitle }
+            val metaMatches = queryTokens.count { token -> token in combinedMeta }
+
+            if (metaMatches == queryTokens.size) score += 55
+            score += (titleMatches * 30) / queryTokens.size
+            score += (metaMatches * 24) / queryTokens.size
+            if (!track.isVideo) score += 12
+
+            val positionBonus = (tracks.size - originalIndex).coerceIn(0, 14)
+            Triple(track, score + positionBonus, metaMatches)
+        }
+
+        val hasStrongMatches = scored.count { it.third > 0 } >= 3
+        val filtered = if (hasStrongMatches) {
+            scored.filter { it.third > 0 }
+        } else {
+            scored
+        }
+        return filtered
+            .sortedByDescending { it.second }
+            .map { it.first }
+    }
+
+    private fun normalizeSearchText(text: String): String =
+        text.lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     /** Live YouTube Music autocomplete suggestions (supports titles, artists, and partial lyrics). */
     override suspend fun searchSuggestions(query: String): List<String> = request("search suggestions") {

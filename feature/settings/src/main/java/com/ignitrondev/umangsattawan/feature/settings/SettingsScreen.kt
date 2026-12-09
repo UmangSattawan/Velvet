@@ -22,11 +22,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +34,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.os.Build
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -62,9 +64,16 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.GlassLayers
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
 import com.ignitrondev.umangsattawan.core.designsystem.component.LocalBottomChromePadding
+import com.ignitrondev.umangsattawan.core.designsystem.component.YumaGooSwitch
+import com.ignitrondev.umangsattawan.core.designsystem.component.YumaSegmentPosition
+import com.ignitrondev.umangsattawan.core.designsystem.component.YumaSegmentedGroup
+import com.ignitrondev.umangsattawan.core.designsystem.component.YumaSegmentedPreferenceRow
+import com.ignitrondev.umangsattawan.core.designsystem.component.YumaSegmentedSelectionDialog
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AppearancePreferences
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.umangsattawan.core.designsystem.theme.HomeAmbientPreset
+import com.ignitrondev.umangsattawan.core.designsystem.theme.QuickPicksPreference
 import com.ignitrondev.umangsattawan.core.ui.LoadingState
 import com.ignitrondev.umangsattawan.core.ui.MessageState
 import com.ignitrondev.umangsattawan.domain.auth.AuthState
@@ -85,9 +94,24 @@ fun SettingsScreen(
     val colors = AuralisTheme.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
+    val motion = AuralisTheme.motion
+    var activePopupCount by remember { mutableIntStateOf(0) }
+    val popupBlurDp by animateDpAsState(
+        targetValue = if (activePopupCount > 0) 16.dp else 0.dp,
+        animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 360f),
+        label = "settingsPopupBackdropBlur",
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && popupBlurDp > 0.5.dp) {
+                    Modifier.blur(popupBlurDp)
+                } else {
+                    Modifier
+                },
+            )
             .verticalScroll(rememberScrollState())
             .padding(
                 start = spacing.screenGutter,
@@ -103,7 +127,7 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
             Image(
-                painter = painterResource(com.ignitrondev.umangsattawan.core.designsystem.R.drawable.ic_velvet_mark),
+                painter = painterResource(com.ignitrondev.umangsattawan.core.designsystem.theme.rememberActiveVelvetMarkRes()),
                 contentDescription = "Velvet logo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -125,9 +149,23 @@ fun SettingsScreen(
             }
         }
 
-        NowPlayingCard()
+        NowPlayingCard(
+            onPopupVisibilityChanged = { visible ->
+                activePopupCount = (activePopupCount + if (visible) 1 else -1).coerceAtLeast(0)
+            },
+        )
 
-        AppearanceSection()
+        AppearanceSection(
+            onDialogVisibilityChanged = { visible ->
+                activePopupCount = (activePopupCount + if (visible) 1 else -1).coerceAtLeast(0)
+            },
+        )
+
+        DiscoveryAndLyricsSection(
+            onDialogVisibilityChanged = { visible ->
+                activePopupCount = (activePopupCount + if (visible) 1 else -1).coerceAtLeast(0)
+            },
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -177,75 +215,212 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun AppearanceSection() {
+private fun AppearanceSection(
+    onDialogVisibilityChanged: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
-    val colors = AuralisTheme.colors
-    val spacing = AuralisTheme.spacing
     val liquidGlassEnabled by AppearancePreferences.liquidGlassEnabled.collectAsStateWithLifecycle()
+    val homeAmbientPreset by AppearancePreferences.homeAmbientPreset.collectAsStateWithLifecycle()
+    val animationsDisabled by AppearancePreferences.animationsDisabled.collectAsStateWithLifecycle()
+    var showAmbientDialog by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.feature_settings_appearance),
-            style = AuralisTheme.typography.sectionTitle,
-            color = colors.contentPrimary,
-        )
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            val rowShape = RoundedCornerShape(14.dp)
-            val switchColors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF0E0E12),
-                checkedTrackColor = Color.White,
-                checkedBorderColor = Color.White,
-                uncheckedThumbColor = Color.White.copy(alpha = 0.78f),
-                uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                uncheckedBorderColor = Color.White.copy(alpha = 0.24f),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(rowShape)
-                    .clickable {
-                        AppearancePreferences.setLiquidGlassEnabled(context, !liquidGlassEnabled)
-                    }
-                    .padding(vertical = 2.dp)
-                    .testTag("settings_liquid_glass_toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.feature_settings_liquid_glass_title),
-                        style = AuralisTheme.typography.itemTitle,
-                        color = colors.contentPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(
-                            if (liquidGlassEnabled) {
-                                R.string.feature_settings_liquid_glass_on_desc
-                            } else {
-                                R.string.feature_settings_liquid_glass_off_desc
-                            },
-                        ),
-                        style = AuralisTheme.typography.bodySmall,
-                        color = colors.contentSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Switch(
+    YumaSegmentedGroup(title = stringResource(R.string.feature_settings_appearance)) {
+        YumaSegmentedPreferenceRow(
+            title = stringResource(R.string.feature_settings_liquid_glass_title),
+            subtitle = stringResource(
+                if (liquidGlassEnabled) {
+                    R.string.feature_settings_liquid_glass_on_desc
+                } else {
+                    R.string.feature_settings_liquid_glass_off_desc
+                },
+            ),
+            icon = AuralisIcons.Expand,
+            badgeIndex = 0,
+            position = YumaSegmentPosition.First,
+            onClick = { AppearancePreferences.setLiquidGlassEnabled(context, !liquidGlassEnabled) },
+            modifier = Modifier.testTag("settings_liquid_glass_toggle"),
+            trailing = {
+                YumaGooSwitch(
                     checked = liquidGlassEnabled,
                     onCheckedChange = { enabled ->
                         AppearancePreferences.setLiquidGlassEnabled(context, enabled)
                     },
-                    colors = switchColors,
                     modifier = Modifier.testTag("settings_liquid_glass_switch"),
                 )
-            }
-        }
+            },
+        )
+
+        YumaSegmentedPreferenceRow(
+            title = "Home ambient backdrop",
+            subtitle = homeAmbientPreset.label,
+            icon = AuralisIcons.Home,
+            badgeIndex = 1,
+            position = YumaSegmentPosition.Middle,
+            onClick = {
+                if (!showAmbientDialog) {
+                    showAmbientDialog = true
+                    onDialogVisibilityChanged(true)
+                }
+            },
+            modifier = Modifier.testTag("settings_home_ambient_row"),
+            trailing = {
+                Icon(
+                    imageVector = AuralisIcons.Forward,
+                    contentDescription = null,
+                    tint = AuralisTheme.colors.contentSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+        )
+
+        YumaSegmentedPreferenceRow(
+            title = "Reduce animations",
+            subtitle = if (animationsDisabled) {
+                "Instant transitions and static backdrops"
+            } else {
+                "Elastic springs, goo switches, and live AGSL shaders"
+            },
+            icon = AuralisIcons.Settings,
+            badgeIndex = 2,
+            position = YumaSegmentPosition.Last,
+            onClick = { AppearancePreferences.setAnimationsDisabled(context, !animationsDisabled) },
+            modifier = Modifier.testTag("settings_reduce_animations_row"),
+            trailing = {
+                YumaGooSwitch(
+                    checked = animationsDisabled,
+                    onCheckedChange = { disabled ->
+                        AppearancePreferences.setAnimationsDisabled(context, disabled)
+                    },
+                    modifier = Modifier.testTag("settings_reduce_animations_switch"),
+                )
+            },
+        )
+    }
+
+    if (showAmbientDialog) {
+        YumaSegmentedSelectionDialog(
+            title = "Home ambient backdrop",
+            options = HomeAmbientPreset.entries,
+            selectedOption = homeAmbientPreset,
+            optionLabel = { it.label },
+            onSelect = { preset -> AppearancePreferences.setHomeAmbientPreset(context, preset) },
+            onDismiss = {
+                if (showAmbientDialog) {
+                    showAmbientDialog = false
+                    onDialogVisibilityChanged(false)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DiscoveryAndLyricsSection(
+    onDialogVisibilityChanged: (Boolean) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val quickPicksMode by AppearancePreferences.quickPicksMode.collectAsStateWithLifecycle()
+    val romanizeLyrics by AppearancePreferences.romanizeLyricsEnabled.collectAsStateWithLifecycle()
+    val hideExplicit by AppearancePreferences.hideExplicit.collectAsStateWithLifecycle()
+    val hideVideos by AppearancePreferences.hideVideos.collectAsStateWithLifecycle()
+    var showQuickPicksDialog by remember { mutableStateOf(false) }
+
+    YumaSegmentedGroup(title = "Discovery & Lyrics") {
+        YumaSegmentedPreferenceRow(
+            title = "Quick picks mode",
+            subtitle = quickPicksMode.label,
+            icon = AuralisIcons.Shuffle,
+            badgeIndex = 3,
+            position = YumaSegmentPosition.First,
+            onClick = {
+                if (!showQuickPicksDialog) {
+                    showQuickPicksDialog = true
+                    onDialogVisibilityChanged(true)
+                }
+            },
+            modifier = Modifier.testTag("settings_quick_picks_mode_row"),
+            trailing = {
+                Icon(
+                    imageVector = AuralisIcons.Forward,
+                    contentDescription = null,
+                    tint = AuralisTheme.colors.contentSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+        )
+
+        YumaSegmentedPreferenceRow(
+            title = "Lyrics romanization",
+            subtitle = if (romanizeLyrics) {
+                "Show phonetic pronunciation below non-Latin lyrics"
+            } else {
+                "Original lyric script only"
+            },
+            icon = AuralisIcons.Lyrics,
+            badgeIndex = 0,
+            position = YumaSegmentPosition.Middle,
+            onClick = { AppearancePreferences.setRomanizeLyricsEnabled(context, !romanizeLyrics) },
+            modifier = Modifier.testTag("settings_romanize_lyrics_row"),
+            trailing = {
+                YumaGooSwitch(
+                    checked = romanizeLyrics,
+                    onCheckedChange = { enabled ->
+                        AppearancePreferences.setRomanizeLyricsEnabled(context, enabled)
+                    },
+                    modifier = Modifier.testTag("settings_romanize_lyrics_switch"),
+                )
+            },
+        )
+
+        YumaSegmentedPreferenceRow(
+            title = "Hide explicit tracks",
+            subtitle = "Filter explicit songs from mixes and recommendations",
+            icon = AuralisIcons.Close,
+            badgeIndex = 1,
+            position = YumaSegmentPosition.Middle,
+            onClick = { AppearancePreferences.setHideExplicit(context, !hideExplicit) },
+            modifier = Modifier.testTag("settings_hide_explicit_row"),
+            trailing = {
+                YumaGooSwitch(
+                    checked = hideExplicit,
+                    onCheckedChange = { hide -> AppearancePreferences.setHideExplicit(context, hide) },
+                    modifier = Modifier.testTag("settings_hide_explicit_switch"),
+                )
+            },
+        )
+
+        YumaSegmentedPreferenceRow(
+            title = "Hide music videos",
+            subtitle = "Prefer audio tracks in discovery and auto-mix",
+            icon = AuralisIcons.Queue,
+            badgeIndex = 2,
+            position = YumaSegmentPosition.Last,
+            onClick = { AppearancePreferences.setHideVideos(context, !hideVideos) },
+            modifier = Modifier.testTag("settings_hide_videos_row"),
+            trailing = {
+                YumaGooSwitch(
+                    checked = hideVideos,
+                    onCheckedChange = { hide -> AppearancePreferences.setHideVideos(context, hide) },
+                    modifier = Modifier.testTag("settings_hide_videos_switch"),
+                )
+            },
+        )
+    }
+
+    if (showQuickPicksDialog) {
+        YumaSegmentedSelectionDialog(
+            title = "Quick picks mode",
+            options = QuickPicksPreference.entries,
+            selectedOption = quickPicksMode,
+            optionLabel = { it.label },
+            onSelect = { mode -> AppearancePreferences.setQuickPicksMode(context, mode) },
+            onDismiss = {
+                if (showQuickPicksDialog) {
+                    showQuickPicksDialog = false
+                    onDialogVisibilityChanged(false)
+                }
+            },
+        )
     }
 }
 

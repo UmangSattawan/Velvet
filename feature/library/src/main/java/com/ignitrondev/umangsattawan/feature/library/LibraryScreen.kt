@@ -3,20 +3,27 @@
  */
 package com.ignitrondev.umangsattawan.feature.library
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -97,9 +104,9 @@ fun LibraryScreen(
     Box(modifier = modifier.fillMaxSize()) {
         // Content scrolls underneath the feathered top mask while resting cleanly below headerMaskHeight.
         when (state) {
-            CatalogUiState.Loading -> Box(Modifier.fillMaxSize().padding(top = headerMaskHeight)) {
-                LoadingState()
-            }
+            CatalogUiState.Loading -> LibrarySkeletonLoader(
+                topContentPadding = headerMaskHeight + spacing.xs,
+            )
             is CatalogUiState.Error -> Box(Modifier.fillMaxSize().padding(top = headerMaskHeight)) {
                 if (state.reason == CatalogException.Reason.SignInRequired) {
                     MessageState(message = stringResource(R.string.feature_library_sign_in_message)) {
@@ -127,6 +134,214 @@ fun LibraryScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
+}
+
+/**
+ * Exact structural skeleton loader for LibraryScreen:
+ * - Row 1: Liked Music row skeleton (52dp rounded square + title & subtitle shimmer bars)
+ * - Section 1: Playlists / Albums horizontal carousel skeleton (header + 148dp square cards)
+ * - Section 2: Artists horizontal carousel skeleton (header + 148dp circular artist cards)
+ * - Section 3: Recently played header + track row skeletons (52dp rounded squares + text bars)
+ */
+@Composable
+private fun LibrarySkeletonLoader(
+    topContentPadding: Dp,
+) {
+    val spacing = AuralisTheme.spacing
+    val motion = AuralisTheme.motion
+    val shimmerBrush = rememberLibraryShimmerBrush(reducedMotion = motion.reducedMotion)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(
+            top = topContentPadding,
+            bottom = LocalBottomChromePadding.current + spacing.xl,
+        ),
+    ) {
+        // 1. Liked Music row skeleton
+        item(key = "skeleton_liked_row") {
+            SkeletonCatalogRow(
+                brush = shimmerBrush,
+                titleWidthFraction = 0.44f,
+                subtitleWidthFraction = 0.28f,
+            )
+        }
+
+        // 2. Playlists / Albums carousel skeleton (square 148dp cards)
+        item(key = "skeleton_carousel_square") {
+            SkeletonSectionCarousel(
+                brush = shimmerBrush,
+                circular = false,
+                modifier = Modifier.padding(top = spacing.xl),
+            )
+        }
+
+        // 3. Subscribed Artists carousel skeleton (circular 148dp artist avatars)
+        item(key = "skeleton_carousel_artists") {
+            SkeletonSectionCarousel(
+                brush = shimmerBrush,
+                circular = true,
+                modifier = Modifier.padding(top = spacing.xl),
+            )
+        }
+
+        // 4. Recently played section title + track rows skeleton
+        item(key = "skeleton_history_header") {
+            Box(
+                modifier = Modifier
+                    .padding(top = spacing.xl)
+                    .padding(horizontal = spacing.screenGutter, vertical = spacing.xs)
+                    .height(22.dp)
+                    .fillMaxWidth(0.42f)
+                    .background(shimmerBrush, RoundedCornerShape(6.dp)),
+            )
+        }
+
+        items(count = 5, key = { "skeleton_track_$it" }) { idx ->
+            SkeletonCatalogRow(
+                brush = shimmerBrush,
+                titleWidthFraction = if (idx % 2 == 0) 0.62f else 0.50f,
+                subtitleWidthFraction = if (idx % 2 == 0) 0.36f else 0.42f,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkeletonCatalogRow(
+    brush: Brush,
+    titleWidthFraction: Float,
+    subtitleWidthFraction: Float,
+) {
+    val spacing = AuralisTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.screenGutter, vertical = spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .background(brush, AuralisTheme.shapes.small),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .height(15.dp)
+                    .fillMaxWidth(titleWidthFraction)
+                    .background(brush, RoundedCornerShape(5.dp)),
+            )
+            Box(
+                modifier = Modifier
+                    .height(12.dp)
+                    .fillMaxWidth(subtitleWidthFraction)
+                    .background(brush, RoundedCornerShape(4.dp)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkeletonSectionCarousel(
+    brush: Brush,
+    circular: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = AuralisTheme.spacing
+    val cardShape = if (circular) CircleShape else AuralisTheme.shapes.medium
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing.md),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.screenGutter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .height(20.dp)
+                    .fillMaxWidth(0.36f)
+                    .background(brush, RoundedCornerShape(6.dp)),
+            )
+            Box(
+                modifier = Modifier
+                    .height(14.dp)
+                    .width(48.dp)
+                    .background(brush, RoundedCornerShape(5.dp)),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.screenGutter),
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            repeat(3) {
+                Column(
+                    modifier = Modifier.width(148.dp),
+                    horizontalAlignment = if (circular) Alignment.CenterHorizontally else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(148.dp)
+                            .background(brush, cardShape),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .height(14.dp)
+                            .width(106.dp)
+                            .background(brush, RoundedCornerShape(4.dp)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(11.dp)
+                            .width(68.dp)
+                            .background(brush, RoundedCornerShape(4.dp)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberLibraryShimmerBrush(reducedMotion: Boolean): Brush {
+    val baseColor = Color.White.copy(alpha = 0.06f)
+    val highlightColor = Color.White.copy(alpha = 0.14f)
+    if (reducedMotion) {
+        return androidx.compose.runtime.remember {
+            Brush.linearGradient(listOf(baseColor, highlightColor, baseColor))
+        }
+    }
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "librarySkeletonShimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 1100f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(
+                durationMillis = 1250,
+                easing = androidx.compose.animation.core.LinearEasing,
+            ),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = "shimmerTranslate",
+    )
+    return Brush.linearGradient(
+        colors = listOf(baseColor, highlightColor, baseColor),
+        start = androidx.compose.ui.geometry.Offset(translateAnim - 260f, translateAnim - 260f),
+        end = androidx.compose.ui.geometry.Offset(translateAnim, translateAnim),
+    )
 }
 
 @Composable

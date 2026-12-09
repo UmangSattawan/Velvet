@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AppearancePreferences
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.umangsattawan.core.designsystem.theme.FestivalLogoManager
 import com.ignitrondev.umangsattawan.ui.AuralisApp
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        FestivalLogoManager.initialize(this)
         requestHighestDisplayRefreshRate()
         setContent {
             val liquidGlassEnabled by AppearancePreferences.liquidGlassEnabled.collectAsStateWithLifecycle()

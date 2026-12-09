@@ -6,8 +6,9 @@ package com.ignitrondev.umangsattawan.data.repository
 import com.ignitrondev.umangsattawan.domain.update.AppRelease
 import com.ignitrondev.umangsattawan.domain.update.AppReleaseRepository
 import com.ignitrondev.umangsattawan.domain.update.AppVersion
-import com.ignitrondev.umangsattawan.domain.update.ReleaseNote
-import com.ignitrondev.umangsattawan.domain.update.parseReleaseNotes
+import com.ignitrondev.umangsattawan.domain.update.ReleaseMedia
+import com.ignitrondev.umangsattawan.domain.update.ReleaseMediaType
+import com.ignitrondev.umangsattawan.domain.update.parseReleaseBody
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.get
@@ -116,14 +117,17 @@ internal fun parseGitHubLatestRelease(jsonText: String): AppRelease? {
     val htmlUrl = root.stringField("html_url")?.takeIf(::isSafeHttpUrl) ?: return null
     val apkUrl = extractApkDownloadUrl(root)
     val rawBody = root.stringField("body")
-    val notes = parseReleaseNotesWithFallback(rawBody)
+    val parsedBody = parseReleaseBody(rawBody)
+    val assetMedia = extractReleaseMediaAssets(root)
+    val combinedMedia = (parsedBody.media + assetMedia).distinctBy { it.url }
     val publishedAt = root.stringField("published_at")
 
     return AppRelease(
         version = version,
         pageUrl = htmlUrl,
         apkUrl = apkUrl,
-        notes = notes,
+        notes = parsedBody.notes,
+        media = combinedMedia,
         publishedAt = publishedAt,
     )
 }
@@ -145,16 +149,45 @@ private fun extractApkDownloadUrl(root: JsonObject): String? {
     return firstApkByUrl
 }
 
-private fun parseReleaseNotesWithFallback(body: String?): List<ReleaseNote> {
-    val parsed = parseReleaseNotes(body)
-    if (parsed.isNotEmpty() || body.isNullOrBlank()) return parsed
-    return body.lineSequence()
-        .map { it.trim().replace("**", "").replace("__", "").replace("`", "") }
-        .filter { it.isNotEmpty() }
-        .take(12)
-        .map { ReleaseNote(text = it) }
-        .toList()
+/**
+ * Extracts image or video files uploaded directly as GitHub Release binary assets ("Attach binaries").
+ * `.apk` and non-media files (checksums, zips, text) are ignored.
+ */
+private fun extractReleaseMediaAssets(root: JsonObject): List<ReleaseMedia> {
+    val assets = runCatching { root["assets"]?.jsonArray }.getOrNull() ?: return emptyList()
+    val results = mutableListOf<ReleaseMedia>()
+    for (element in assets) {
+        val asset = runCatching { element.jsonObject }.getOrNull() ?: continue
+        val name = asset.stringField("name").orEmpty()
+        if (name.endsWith(".apk", ignoreCase = true)) continue
+        val url = asset.stringField("browser_download_url")?.takeIf(::isSafeHttpUrl) ?: continue
+        val contentType = asset.stringField("content_type").orEmpty().lowercase()
+        val lowerPath = name.ifBlank { url.substringBefore('?') }.lowercase()
+        val mediaType = when {
+            contentType.startsWith("image/") || ASSET_IMAGE_EXTENSIONS.any { lowerPath.endsWith(it) } ->
+                ReleaseMediaType.IMAGE
+            contentType.startsWith("video/") || ASSET_VIDEO_EXTENSIONS.any { lowerPath.endsWith(it) } ->
+                ReleaseMediaType.VIDEO
+            else -> null
+        } ?: continue
+        val caption = cleanAssetCaption(name)
+        results += ReleaseMedia(url = url, type = mediaType, caption = caption)
+    }
+    return results
 }
+
+private fun cleanAssetCaption(fileName: String): String? {
+    val base = fileName.substringBeforeLast('.').trim()
+    if (base.isBlank()) return null
+    val lower = base.lowercase()
+    if (ASSET_GENERIC_NAME_REGEX.matches(lower)) return null
+    return base.replace('_', ' ').replace('-', ' ').replace(Regex("""\s{2,}"""), " ").trim()
+        .takeIf { it.isNotEmpty() }
+}
+
+private val ASSET_IMAGE_EXTENSIONS = setOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif")
+private val ASSET_VIDEO_EXTENSIONS = setOf(".mp4", ".mov", ".webm", ".mkv", ".m4v")
+private val ASSET_GENERIC_NAME_REGEX = Regex("""^(?:img|image|photo|screenshot|screen_recording|vid|video|pxl|dsc)[-_0-9a-z]*$""")
 
 private fun JsonObject.stringField(name: String): String? =
     this[name]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }

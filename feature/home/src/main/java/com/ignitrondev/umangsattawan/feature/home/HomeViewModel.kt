@@ -5,29 +5,43 @@ package com.ignitrondev.umangsattawan.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ignitrondev.umangsattawan.core.designsystem.theme.AppearancePreferences
+import com.ignitrondev.umangsattawan.core.designsystem.theme.QuickPicksPreference
 import com.ignitrondev.umangsattawan.core.ui.CatalogUiState
 import com.ignitrondev.umangsattawan.core.ui.catalogState
 import com.ignitrondev.umangsattawan.domain.auth.AuthRepository
 import com.ignitrondev.umangsattawan.domain.auth.AuthState
+import com.ignitrondev.umangsattawan.domain.model.CatalogItem
 import com.ignitrondev.umangsattawan.domain.model.CatalogSection
+import com.ignitrondev.umangsattawan.domain.model.ContentFilterConfig
 import com.ignitrondev.umangsattawan.domain.model.HomeFeed
+import com.ignitrondev.umangsattawan.domain.model.LocalRecommendations
 import com.ignitrondev.umangsattawan.domain.model.Mood
 import com.ignitrondev.umangsattawan.domain.model.MusicTrack
+import com.ignitrondev.umangsattawan.domain.model.QuickPicksMode
+import com.ignitrondev.umangsattawan.domain.model.RecommendationShelf
 import com.ignitrondev.umangsattawan.domain.player.PlayerController
 import com.ignitrondev.umangsattawan.domain.repository.CatalogRepository
+import com.ignitrondev.umangsattawan.domain.repository.RecommendationRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 /** The song the player has, for the "Continue listening" card. */
@@ -54,6 +68,10 @@ data class HomeUiState(
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val recommendations: List<DynamicRecommendation> = emptyList(),
+    val quickPicks: List<MusicTrack> = emptyList(),
+    val quickPicksMode: QuickPicksMode = QuickPicksMode.QUICK_PICKS,
+    val localRecommendations: LocalRecommendations = LocalRecommendations(),
+    val similarShelves: List<RecommendationShelf> = emptyList(),
 ) {
     val recommendation: DynamicRecommendation? get() = recommendations.firstOrNull()
 }
@@ -64,24 +82,81 @@ private data class HomePaginationState(
     val isLoadingMore: Boolean = false,
 )
 
+private data class PersonalizedLayersState(
+    val quickPicks: List<MusicTrack> = emptyList(),
+    val quickPicksMode: QuickPicksMode = QuickPicksMode.QUICK_PICKS,
+    val localRecommendations: LocalRecommendations = LocalRecommendations(),
+    val similarShelves: List<RecommendationShelf> = emptyList(),
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val catalog: CatalogRepository,
     private val player: PlayerController,
     private val auth: AuthRepository,
+    private val recommendationEngine: RecommendationRepository,
 ) : ViewModel() {
+
+    /** Convenience constructor for unit tests that only fake catalog, player, and auth. */
+    internal constructor(
+        catalog: CatalogRepository,
+        player: PlayerController,
+        auth: AuthRepository,
+    ) : this(catalog, player, auth, EmptyRecommendationRepository)
 
     private val feed = MutableStateFlow<CatalogUiState<HomeFeed>>(CatalogUiState.Loading)
     private val moods = MutableStateFlow<List<Mood>>(emptyList())
     private val selectedMood = MutableStateFlow<String?>(null)
     private val pagination = MutableStateFlow(HomePaginationState())
     private val recommendations = MutableStateFlow<List<DynamicRecommendation>>(emptyList())
+    private val localRecs = MutableStateFlow(LocalRecommendations())
+    private val similarShelves = MutableStateFlow<List<RecommendationShelf>>(emptyList())
+
+    /** Cached unfiltered feed for instant 0ms restore when deselecting a mood chip. */
+    private var previousUnfilteredFeed: CatalogUiState<HomeFeed>? = null
+
+    /** Generation counter guarding Home feed loads and continuation pagination from stale writes. */
+    private val feedGeneration = AtomicLong(0L)
 
     private var loading: Job? = null
     private var loadingMoreJob: Job? = null
     private var recommendJob: Job? = null
     private var lastRecommendedTrackId: String? = null
     private var refreshedResetJob: Job? = null
+    private var layerRefreshJob: Job? = null
+
+    private val contentFilter: Flow<ContentFilterConfig> = combine(
+        AppearancePreferences.hideExplicit,
+        AppearancePreferences.hideVideos,
+    ) { hideExplicit, hideVideos ->
+        ContentFilterConfig(hideExplicit = hideExplicit, hideVideos = hideVideos)
+    }.distinctUntilChanged()
+
+    private val quickPicksModeFlow: Flow<QuickPicksMode> = AppearancePreferences.quickPicksMode
+        .map { it.toDomainMode() }
+        .distinctUntilChanged()
+
+    private val quickPicksFlow: Flow<Pair<QuickPicksMode, List<MusicTrack>>> = combine(
+        quickPicksModeFlow,
+        contentFilter,
+    ) { mode, filter -> mode to filter }
+        .flatMapLatest { (mode, filter) ->
+            recommendationEngine.observeQuickPicks(mode, filter).map { tracks -> mode to tracks }
+        }
+
+    private val personalizedLayers: Flow<PersonalizedLayersState> = combine(
+        quickPicksFlow,
+        localRecs,
+        similarShelves,
+    ) { (mode, picks), local, similar ->
+        PersonalizedLayersState(
+            quickPicks = picks,
+            quickPicksMode = mode,
+            localRecommendations = local,
+            similarShelves = similar,
+        )
+    }
 
     private val playing = player.state
         .map { state -> state.currentTrack?.let { ContinueListening(it, state.isPlaying) } }
@@ -109,18 +184,45 @@ class HomeViewModel @Inject constructor(
     }
 
     val state: StateFlow<HomeUiState> =
-        combine(headerAndFeed, pagination, recommendations) { base, page, recs ->
+        combine(headerAndFeed, pagination, recommendations, personalizedLayers) { base, page, recs, layers ->
             base.copy(
                 isRefreshing = page.isRefreshing,
                 justRefreshed = page.justRefreshed,
                 isLoadingMore = page.isLoadingMore,
                 recommendations = recs,
+                quickPicks = layers.quickPicks,
+                quickPicksMode = layers.quickPicksMode,
+                localRecommendations = layers.localRecommendations,
+                similarShelves = layers.similarShelves,
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
 
     init {
         observeAuthChanges()
         observePlayedTracksForRecommendations()
+        observeRecommendationLayers()
+    }
+
+    /** Loads Layer 2 (Keep Listening / Forgotten Favorites / Speed Dial) & Layer 3 (Similar Seeds) on filter updates. */
+    private fun observeRecommendationLayers() {
+        viewModelScope.launch {
+            contentFilter.collectLatest { filter ->
+                refreshRecommendationLayers(filter)
+            }
+        }
+    }
+
+    private fun refreshRecommendationLayers(filter: ContentFilterConfig) {
+        layerRefreshJob?.cancel()
+        layerRefreshJob = viewModelScope.launch {
+            val local = runCatching { recommendationEngine.loadLocalRecommendations(filter) }
+                .getOrDefault(LocalRecommendations())
+            localRecs.value = local
+
+            val similar = runCatching { recommendationEngine.loadSimilarRecommendations(filter) }
+                .getOrDefault(emptyList())
+            similarShelves.value = similar
+        }
     }
 
     /**
@@ -140,7 +242,6 @@ class HomeViewModel @Inject constructor(
 
                     val prevSignedIn = lastSignedIn
                     if (prevSignedIn == null) {
-                        // First emission after startup: show instant disk snapshot if available, then refresh silently.
                         lastSignedIn = nowSignedIn
                         lastHandle = nowHandle
                         loadInitialWithInstantCache()
@@ -157,6 +258,7 @@ class HomeViewModel @Inject constructor(
                     if (nowHandle != null) lastHandle = nowHandle else if (!nowSignedIn) lastHandle = null
 
                     if (switchedBucket || switchedAccount) {
+                        previousUnfilteredFeed = null
                         selectedMood.value = null
                         moods.value = emptyList()
                         load(forceRefresh = true)
@@ -166,25 +268,28 @@ class HomeViewModel @Inject constructor(
     }
 
     private fun loadInitialWithInstantCache() {
+        val gen = feedGeneration.incrementAndGet()
         loading?.cancel()
         loadingMoreJob?.cancel()
         pagination.update { it.copy(isLoadingMore = false) }
         loading = viewModelScope.launch {
             val cached = runCatching { catalog.cachedHome() }.getOrNull()
+            if (feedGeneration.get() != gen) return@launch
             if (cached != null && cached.sections.isNotEmpty()) {
                 feed.value = CatalogUiState.Content(cached)
                 if (cached.moods.isNotEmpty()) {
-                    moods.value = cached.moods
+                    moods.value = filterMoodChips(cached.moods)
                 }
             } else if (feed.value !is CatalogUiState.Content) {
                 feed.value = CatalogUiState.Loading
             }
 
             val result = catalogState { catalog.home(null) }
+            if (feedGeneration.get() != gen) return@launch
             if (result is CatalogUiState.Content && result.data.sections.isNotEmpty()) {
                 feed.value = result
                 if (result.data.moods.isNotEmpty()) {
-                    moods.value = result.data.moods
+                    moods.value = filterMoodChips(result.data.moods)
                 }
             } else if (feed.value !is CatalogUiState.Content) {
                 feed.value = result
@@ -207,6 +312,7 @@ class HomeViewModel @Inject constructor(
                     lastRecommendedTrackId = track.id
                     recommendJob?.cancel()
                     recommendJob = launch {
+                        delay(2_500L)
                         val similar = runCatching { catalog.relatedTracks(track.id) }
                             .getOrDefault(emptyList())
                             .filter { it.id != track.id }
@@ -238,19 +344,21 @@ class HomeViewModel @Inject constructor(
 
     fun retry() = load(forceRefresh = true)
 
-    /** Triggered by the custom Velvet pull-to-refresh gesture. */
+    /** Triggered by pull-to-refresh; updates YouTube feed + Layer 2 & 3 recommendation shelves. */
     fun refresh() {
         if (pagination.value.isRefreshing) return
         val mood = selectedMood.value
+        val gen = feedGeneration.incrementAndGet()
         loading?.cancel()
         loadingMoreJob?.cancel()
         pagination.update { it.copy(isRefreshing = true, justRefreshed = false, isLoadingMore = false) }
+        refreshRecommendationLayers(currentContentFilter())
+
         loading = viewModelScope.launch {
             val previousTitles = (feed.value as? CatalogUiState.Content)?.data?.sections?.map { it.items.map { item -> item.id } }
             val result = catalogState { catalog.refreshHome(mood) }
+            if (feedGeneration.get() != gen) return@launch
             if (result is CatalogUiState.Content) {
-                // Ensure Song Mixes & discovery shelves visibly refresh even when YouTube serves
-                // a warm cache for the same session window.
                 val refreshedSections = result.data.sections.mapIndexed { idx, section ->
                     val prevIds = previousTitles?.getOrNull(idx)
                     val sameOrder = prevIds != null && prevIds == section.items.map { it.id }
@@ -264,13 +372,12 @@ class HomeViewModel @Inject constructor(
                 }
                 feed.value = CatalogUiState.Content(result.data.copy(sections = refreshedSections))
                 if (mood == null && result.data.moods.isNotEmpty()) {
-                    moods.value = result.data.moods
+                    moods.value = filterMoodChips(result.data.moods)
                 }
             } else if (feed.value !is CatalogUiState.Content) {
                 feed.value = result
             }
 
-            // Also refresh the active personalized shelf so mixes feel fresh on pull-to-refresh.
             player.state.value.currentTrack?.let { currentTrack ->
                 val freshRecs = runCatching { catalog.relatedTracks(currentTrack.id) }
                     .getOrDefault(emptyList())
@@ -301,16 +408,18 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    /** Lazily loads the next page of YouTube Music home shelves when scrolling near the bottom. */
+    /** Lazily loads the next page of YouTube Music home shelves guarded by [feedGeneration]. */
     fun loadMore() {
         val current = (feed.value as? CatalogUiState.Content)?.data ?: return
         val token = current.continuation ?: return
         if (pagination.value.isLoadingMore || pagination.value.isRefreshing) return
 
+        val gen = feedGeneration.get()
         pagination.update { it.copy(isLoadingMore = true) }
         loadingMoreJob?.cancel()
         loadingMoreJob = viewModelScope.launch {
             val nextPage = runCatching { catalog.homeMore(token) }.getOrNull()
+            if (feedGeneration.get() != gen) return@launch
             if (nextPage != null) {
                 val existingTitles = current.sections.mapNotNull { it.title }.toSet()
                 val newSections = nextPage.sections.filter { section ->
@@ -322,34 +431,76 @@ class HomeViewModel @Inject constructor(
                 )
                 feed.value = CatalogUiState.Content(merged)
             } else {
-                // Clear token on terminal failure to prevent tight retry loops
                 feed.value = CatalogUiState.Content(current.copy(continuation = null))
             }
             pagination.update { it.copy(isLoadingMore = false) }
         }
     }
 
+    /**
+     * Toggles a mood chip. Saves the unfiltered feed before applying a filter and restores it
+     * instantaneously on deselect with a silent background refresh (zero loading flash).
+     */
     fun selectMood(mood: Mood) {
-        selectedMood.update { if (it == mood.id) null else mood.id }
-        load(forceRefresh = false)
+        val current = selectedMood.value
+        if (current == mood.id) {
+            selectedMood.value = null
+            val saved = previousUnfilteredFeed
+            previousUnfilteredFeed = null
+            if (saved is CatalogUiState.Content) {
+                val gen = feedGeneration.incrementAndGet()
+                loading?.cancel()
+                loadingMoreJob?.cancel()
+                pagination.update { it.copy(isLoadingMore = false) }
+                feed.value = saved
+                loading = viewModelScope.launch {
+                    val result = catalogState { catalog.home(null) }
+                    if (feedGeneration.get() != gen) return@launch
+                    if (result is CatalogUiState.Content && result.data.sections.isNotEmpty()) {
+                        feed.value = result
+                        if (result.data.moods.isNotEmpty()) {
+                            moods.value = filterMoodChips(result.data.moods)
+                        }
+                    }
+                }
+            } else {
+                load(forceRefresh = false)
+            }
+        } else {
+            if (current == null && feed.value is CatalogUiState.Content) {
+                previousUnfilteredFeed = feed.value
+            }
+            selectedMood.value = mood.id
+            load(forceRefresh = false)
+        }
     }
 
     fun togglePlayPause() = player.togglePlayPause()
 
     private fun load(forceRefresh: Boolean) {
         val mood = selectedMood.value
+        val gen = feedGeneration.incrementAndGet()
         loading?.cancel()
         loadingMoreJob?.cancel()
         pagination.update { it.copy(isLoadingMore = false) }
         feed.value = CatalogUiState.Loading
         loading = viewModelScope.launch {
             val result = catalogState { if (forceRefresh) catalog.refreshHome(mood) else catalog.home(mood) }
+            if (feedGeneration.get() != gen) return@launch
             feed.value = result
             if (mood == null && result is CatalogUiState.Content) {
-                moods.value = result.data.moods
+                moods.value = filterMoodChips(result.data.moods)
             }
         }
     }
+
+    private fun currentContentFilter(): ContentFilterConfig = ContentFilterConfig(
+        hideExplicit = AppearancePreferences.hideExplicit.value,
+        hideVideos = AppearancePreferences.hideVideos.value,
+    )
+
+    private fun filterMoodChips(raw: List<Mood>): List<Mood> =
+        raw.filterNot { it.label.contains("podcast", ignoreCase = true) }
 
     private fun isTrendingSection(section: CatalogSection): Boolean {
         val title = section.title.orEmpty()
@@ -361,4 +512,22 @@ class HomeViewModel @Inject constructor(
     private companion object {
         const val MAX_DYNAMIC_SHELVES = 2
     }
+}
+
+private fun QuickPicksPreference.toDomainMode(): QuickPicksMode = when (this) {
+    QuickPicksPreference.QUICK_PICKS -> QuickPicksMode.QUICK_PICKS
+    QuickPicksPreference.LAST_LISTEN -> QuickPicksMode.LAST_LISTEN
+    QuickPicksPreference.DONT_SHOW -> QuickPicksMode.DONT_SHOW
+}
+
+private object EmptyRecommendationRepository : RecommendationRepository {
+    override suspend fun recordPlayEvent(track: MusicTrack, playTimeMs: Long) = Unit
+    override suspend fun ensureRelatedGraphBuilt(track: MusicTrack) = Unit
+    override fun observeQuickPicks(mode: QuickPicksMode, filter: ContentFilterConfig): Flow<List<MusicTrack>> = flowOf(emptyList())
+    override suspend fun loadLocalRecommendations(filter: ContentFilterConfig): LocalRecommendations = LocalRecommendations()
+    override suspend fun loadSimilarRecommendations(filter: ContentFilterConfig): List<RecommendationShelf> = emptyList()
+    override suspend fun buildLocalMixQueue(seedTracks: List<MusicTrack>, excludeIds: Set<String>, filter: ContentFilterConfig): List<MusicTrack> = emptyList()
+    override suspend fun filterCatalogItems(items: List<CatalogItem>, filter: ContentFilterConfig): List<CatalogItem> = items
+    override suspend fun setArtistBlocked(artistId: String, blocked: Boolean) = Unit
+    override suspend fun toggleSpeedDialPin(trackId: String) = Unit
 }

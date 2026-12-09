@@ -71,12 +71,15 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.GlassIconButton
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassLayers
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
+import com.ignitrondev.umangsattawan.core.designsystem.component.HomeAmbientBackground
 import com.ignitrondev.umangsattawan.core.designsystem.component.LocalBottomChromePadding
 import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetOrbitalLoader
 import com.ignitrondev.umangsattawan.core.designsystem.component.rememberArtworkWash
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.umangsattawan.core.designsystem.motion.pressScale
+import com.ignitrondev.umangsattawan.core.designsystem.theme.AppearancePreferences
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
+import com.ignitrondev.umangsattawan.core.designsystem.theme.rememberExtractedPalette
 import com.ignitrondev.umangsattawan.core.ui.CatalogActions
 import com.ignitrondev.umangsattawan.core.ui.CatalogCard
 import com.ignitrondev.umangsattawan.core.ui.CatalogUiState
@@ -88,6 +91,7 @@ import com.ignitrondev.umangsattawan.domain.model.CatalogSection
 import com.ignitrondev.umangsattawan.domain.model.HomeFeed
 import com.ignitrondev.umangsattawan.domain.model.Mood
 import com.ignitrondev.umangsattawan.domain.model.MusicTrack
+import com.ignitrondev.umangsattawan.domain.model.QuickPicksMode
 import java.time.LocalTime
 import com.ignitrondev.umangsattawan.core.designsystem.R as DesignR
 
@@ -163,7 +167,9 @@ fun HomeScreen(
         }
     }
 
-    // Pinned ambient artwork + soft velvet glow spanning behind status bars so pulling down never exposes a black gap.
+    // Pinned ambient artwork + YDS 2.2 Home Ambient Canvas behind header and feed.
+    val homeAmbientPreset by AppearancePreferences.homeAmbientPreset.collectAsStateWithLifecycle()
+    val palette by rememberExtractedPalette(state.continueListening?.track?.artworkUri)
     val wash by rememberArtworkWash(state.continueListening?.track?.artworkUri)
     val washAlphaState = animateFloatAsState(
         targetValue = if (wash != null) WASH_ALPHA else 0f,
@@ -191,13 +197,12 @@ fun HomeScreen(
             )
         },
     ) {
-        val topGlowBrush = remember {
-            Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.08f),
-                0.42f to Color.White.copy(alpha = 0.03f),
-                1f to Color.Transparent,
-            )
-        }
+        HomeAmbientBackground(
+            preset = homeAmbientPreset,
+            accentColor = palette.vibrant,
+            isObscured = expandedSection != null,
+            modifier = Modifier.fillMaxSize(),
+        )
         val washFadeBrush = remember(colors.background) {
             Brush.verticalGradient(
                 0f to Color.Transparent,
@@ -205,18 +210,13 @@ fun HomeScreen(
                 1f to colors.background,
             )
         }
-        // Continuous ambient backdrop behind the header and pull-to-refresh space
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(top + 360.dp),
-        ) {
+        // Continuous ambient artwork wash behind the header and pull-to-refresh space
+        wash?.let { image ->
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(topGlowBrush),
-            )
-            wash?.let { image ->
+                    .fillMaxWidth()
+                    .height(top + 360.dp),
+            ) {
                 Image(
                     bitmap = image,
                     contentDescription = null,
@@ -248,6 +248,104 @@ fun HomeScreen(
                     onTogglePlay = onTogglePlay,
                     onOpenSettings = onOpenSettings,
                 )
+            }
+            // Layer 1: Local Graph Quick Picks / Based on Last Listen
+            val hasLocalQuickPicks = state.selectedMood == null &&
+                state.quickPicksMode != QuickPicksMode.DONT_SHOW &&
+                state.quickPicks.size >= QUICK_MIN
+            if (hasLocalQuickPicks) {
+                item(key = "local_quick_picks", contentType = "quick_picks") {
+                    val qpTitle = if (state.quickPicksMode == QuickPicksMode.LAST_LISTEN) {
+                        "Based on your last listen"
+                    } else {
+                        stringResource(R.string.feature_home_quick_picks)
+                    }
+                    val qpSection = remember(state.quickPicks, qpTitle) {
+                        CatalogSection(title = qpTitle, items = state.quickPicks)
+                    }
+                    Box(Modifier.animateItem()) { QuickPicks(qpSection, actions) }
+                }
+            }
+            // Layer 2: Speed Dial, Keep Listening (14-day window), and Forgotten Favorites (30-day decay)
+            if (state.selectedMood == null) {
+                val localRecs = state.localRecommendations
+                if (localRecs.speedDial.isNotEmpty()) {
+                    item(key = "layer2_speed_dial", contentType = "section_carousel") {
+                        val section = remember(localRecs.speedDial) {
+                            CatalogSection(title = "Speed dial", items = localRecs.speedDial)
+                        }
+                        SectionCarousel(
+                            section = section,
+                            actions = actions,
+                            onSeeAll = if (section.items.size > CAROUSEL_PREVIEW_LIMIT) {
+                                { expandedSection = section }
+                            } else {
+                                null
+                            },
+                            maxItemsInRow = CAROUSEL_PREVIEW_LIMIT,
+                            singleTrackRadio = true,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+                if (localRecs.keepListening.isNotEmpty()) {
+                    item(key = "layer2_keep_listening", contentType = "section_carousel") {
+                        val section = remember(localRecs.keepListening) {
+                            CatalogSection(title = "Keep listening", items = localRecs.keepListening)
+                        }
+                        SectionCarousel(
+                            section = section,
+                            actions = actions,
+                            onSeeAll = if (section.items.size > CAROUSEL_PREVIEW_LIMIT) {
+                                { expandedSection = section }
+                            } else {
+                                null
+                            },
+                            maxItemsInRow = CAROUSEL_PREVIEW_LIMIT,
+                            singleTrackRadio = true,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+                if (localRecs.forgottenFavorites.isNotEmpty()) {
+                    item(key = "layer2_forgotten_favorites", contentType = "section_carousel") {
+                        val section = remember(localRecs.forgottenFavorites) {
+                            CatalogSection(title = "Forgotten favorites", items = localRecs.forgottenFavorites)
+                        }
+                        SectionCarousel(
+                            section = section,
+                            actions = actions,
+                            onSeeAll = if (section.items.size > CAROUSEL_PREVIEW_LIMIT) {
+                                { expandedSection = section }
+                            } else {
+                                null
+                            },
+                            maxItemsInRow = CAROUSEL_PREVIEW_LIMIT,
+                            singleTrackRadio = true,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+                // Layer 3: Similar Artists & Related Song online seeds
+                state.similarShelves.forEach { shelf ->
+                    item(key = "layer3_${shelf.id}", contentType = "section_carousel") {
+                        val section = remember(shelf) {
+                            CatalogSection(title = shelf.title, items = shelf.items)
+                        }
+                        SectionCarousel(
+                            section = section,
+                            actions = actions,
+                            onSeeAll = if (section.items.size > CAROUSEL_PREVIEW_LIMIT) {
+                                { expandedSection = section }
+                            } else {
+                                null
+                            },
+                            maxItemsInRow = CAROUSEL_PREVIEW_LIMIT,
+                            singleTrackRadio = true,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
             }
             if (state.recommendations.isNotEmpty() && state.selectedMood == null) {
                 state.recommendations.forEachIndexed { index, rec ->
@@ -281,6 +379,7 @@ fun HomeScreen(
                 is CatalogUiState.Content -> feedItems(
                     feed = feed.data,
                     mood = state.selectedMood != null,
+                    skipRemoteQuickPicks = hasLocalQuickPicks || (state.selectedMood == null && state.quickPicksMode == QuickPicksMode.DONT_SHOW),
                     actions = actions,
                     onExpandSection = { expandedSection = it },
                 )
@@ -418,6 +517,7 @@ private fun FullScreenSectionOverlay(
 private fun LazyListScope.feedItems(
     feed: HomeFeed,
     mood: Boolean,
+    skipRemoteQuickPicks: Boolean,
     actions: CatalogActions,
     onExpandSection: (CatalogSection) -> Unit,
 ) {
@@ -430,7 +530,11 @@ private fun LazyListScope.feedItems(
         }
         return
     }
-    val quick = feed.sections.firstOrNull { section -> section.items.size >= QUICK_MIN && section.items.all { it is MusicTrack } }
+    val quick = if (skipRemoteQuickPicks) {
+        null
+    } else {
+        feed.sections.firstOrNull { section -> section.items.size >= QUICK_MIN && section.items.all { it is MusicTrack } }
+    }
     quick?.let { section ->
         item(key = "quick", contentType = "quick_picks") {
             Box(Modifier.animateItem()) { QuickPicks(section, actions) }

@@ -14,6 +14,7 @@ data class AppInfo(val versionName: String)
  * @property pageUrl The release page, with notes.
  * @property apkUrl The APK to download, or null when the release has none attached yet.
  * @property notes What changed (see [parseReleaseNotes]).
+ * @property media Attached preview photos or videos parsed from the release body or assets.
  * @property publishedAt When it was published, an ISO 8601 instant such as `2026-11-14T19:31:38Z`.
  */
 data class AppRelease(
@@ -21,6 +22,7 @@ data class AppRelease(
     val pageUrl: String,
     val apkUrl: String?,
     val notes: List<ReleaseNote> = emptyList(),
+    val media: List<ReleaseMedia> = emptyList(),
     val publishedAt: String? = null,
 ) {
     /** Direct APK asset download when attached, falling back to the GitHub Release page. */

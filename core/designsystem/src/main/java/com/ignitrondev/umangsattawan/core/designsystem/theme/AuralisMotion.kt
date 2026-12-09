@@ -44,14 +44,17 @@ class AuralisMotion(val reducedMotion: Boolean) {
     fun <T> press(): FiniteAnimationSpec<T> =
         if (reducedMotion) snap() else spring(dampingRatio = 0.56f, stiffness = 760f)
 
-    /** Short tween for color and opacity changes. Kept even with reduced motion. */
-    fun <T> fade(): FiniteAnimationSpec<T> = tween(durationMillis = DURATION_SHORT_MS)
+    /** Short tween for color and opacity changes. Snaps immediately when reduced motion is enabled. */
+    fun <T> fade(): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else tween(durationMillis = DURATION_SHORT_MS)
 
-    /** Fade used to show elements. */
-    val enter: EnterTransition get() = fadeIn(tween(DURATION_MEDIUM_MS))
+    /** Fade used to show elements. Instant when reduced motion is enabled. */
+    val enter: EnterTransition
+        get() = if (reducedMotion) EnterTransition.None else fadeIn(tween(DURATION_MEDIUM_MS))
 
-    /** Fade used to hide elements. */
-    val exit: ExitTransition get() = fadeOut(tween(DURATION_SHORT_MS))
+    /** Fade used to hide elements. Instant when reduced motion is enabled. */
+    val exit: ExitTransition
+        get() = if (reducedMotion) ExitTransition.None else fadeOut(tween(DURATION_SHORT_MS))
 
     /**
      * How an element shared between two layouts moves and resizes (mini player <-> Now Playing).
@@ -65,7 +68,7 @@ class AuralisMotion(val reducedMotion: Boolean) {
     /** Content that appears once a larger transition has settled, such as Now Playing's controls. */
     val reveal: EnterTransition
         get() = if (reducedMotion) {
-            fadeIn(tween(DURATION_SHORT_MS))
+            EnterTransition.None
         } else {
             fadeIn(tween(DURATION_MEDIUM_MS, delayMillis = 65)) +
                 slideInVertically(spring(dampingRatio = 0.78f, stiffness = 400f)) { it / REVEAL_OFFSET_DIVISOR }
@@ -73,15 +76,27 @@ class AuralisMotion(val reducedMotion: Boolean) {
 
     /** The reverse of [reveal]: gone quickly, before the larger transition runs back. */
     val conceal: ExitTransition
-        get() = fadeOut(tween(DURATION_SHORT_MS)) +
-            if (reducedMotion) ExitTransition.None else slideOutVertically(tween(DURATION_SHORT_MS)) { it / REVEAL_OFFSET_DIVISOR }
+        get() = if (reducedMotion) {
+            ExitTransition.None
+        } else {
+            fadeOut(tween(DURATION_SHORT_MS)) +
+                slideOutVertically(tween(DURATION_SHORT_MS)) { it / REVEAL_OFFSET_DIVISOR }
+        }
 
     /** Floating chrome (the navigation bar) leaving or returning along the bottom edge. */
     val chromeEnter: EnterTransition
-        get() = if (reducedMotion) enter else fadeIn(tween(DURATION_MEDIUM_MS)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { it }
+        get() = if (reducedMotion) {
+            EnterTransition.None
+        } else {
+            fadeIn(tween(DURATION_MEDIUM_MS)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = 420f)) { it }
+        }
 
     val chromeExit: ExitTransition
-        get() = if (reducedMotion) exit else fadeOut(tween(DURATION_SHORT_MS)) + slideOutVertically(spring(dampingRatio = 0.88f, stiffness = 480f)) { it }
+        get() = if (reducedMotion) {
+            ExitTransition.None
+        } else {
+            fadeOut(tween(DURATION_SHORT_MS)) + slideOutVertically(spring(dampingRatio = 0.88f, stiffness = 480f)) { it }
+        }
 
     /** Scale a pressed control shrinks to before springing back. */
     val pressedScale: Float get() = if (reducedMotion) 1f else PRESSED_SCALE

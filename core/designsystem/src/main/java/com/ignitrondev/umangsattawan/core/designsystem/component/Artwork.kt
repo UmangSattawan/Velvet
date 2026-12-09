@@ -39,6 +39,7 @@ fun Artwork(
     shape: Shape = AuralisTheme.shapes.medium,
 ) {
     val context = LocalContext.current
+    val pinnedBitmap = remember(uri) { uri?.let(ArtworkWash::cachedCover) }
     val syncCachedPainter = remember(uri, context) {
         uri?.let { key ->
             runCatching {
@@ -50,39 +51,49 @@ fun Artwork(
             }.getOrNull()
         }
     }
-    var isLoaded by remember(uri) { mutableStateOf(syncCachedPainter != null) }
+    var retainedPainter by remember { mutableStateOf<androidx.compose.ui.graphics.painter.Painter?>(null) }
+    val activePainter = syncCachedPainter ?: retainedPainter
 
     Box(modifier = modifier.clip(shape)) {
-        if (!isLoaded) {
+        if (pinnedBitmap == null && activePainter == null) {
             ArtworkFallback()
         }
-        if (uri != null) {
-            if (syncCachedPainter != null) {
-                Image(
-                    painter = syncCachedPainter,
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                val request = remember(uri, context) {
-                    ImageRequest.Builder(context)
-                        .data(uri)
-                        .memoryCacheKey(uri)
-                        .placeholderMemoryCacheKey(uri)
-                        .precision(Precision.INEXACT)
-                        .build()
-                }
-                AsyncImage(
-                    model = request,
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    onSuccess = {
-                        if (!isLoaded) isLoaded = true
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+        if (pinnedBitmap != null) {
+            Image(
+                bitmap = pinnedBitmap,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (activePainter != null) {
+            Image(
+                painter = activePainter,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (uri != null && pinnedBitmap == null && syncCachedPainter == null) {
+            val request = remember(uri, context) {
+                ImageRequest.Builder(context)
+                    .data(uri)
+                    .memoryCacheKey(uri)
+                    .placeholderMemoryCacheKey(uri)
+                    .precision(Precision.INEXACT)
+                    .build()
             }
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                placeholder = activePainter,
+                error = activePainter,
+                fallback = activePainter,
+                onSuccess = { result ->
+                    retainedPainter = result.painter
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

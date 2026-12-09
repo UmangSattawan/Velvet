@@ -58,6 +58,7 @@ object AuralisIcons {
     /** Save to the library, and saved. */
     val Add: ImageVector = Icons.Rounded.Add
     val Saved: ImageVector = Icons.Rounded.Check
+    val Check: ImageVector = Icons.Rounded.Check
 
     /** Lines of text of different lengths, for lyrics. Not in material-icons-core, so it is drawn here. */
     val Lyrics: ImageVector by lazy {
