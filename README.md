@@ -68,19 +68,20 @@
   </tr>
 </table>
 
-## What's New in v1.0.5
+## What's New in v1.0.6
 
-- **4-Layer Personalized Recommendation Engine** — Local Room listening-telemetry graph (`song`, `artist`, `song_artist_map`, `event`, `related_song_map`) powering **Quick Picks / Based on Last Listen**, **Speed Dial**, **Keep Listening** (14-day window), **Forgotten Favorites** (30-day decay), **Similar to Seed Song & Artist** shelves, and a **Multi-Seed Affinity Local Mix Queue**.
-- **Multi-Provider Synced Lyrics & 3-Tier Karaoke Engine** — Parallel lyric orchestration across **LrcLib**, **KuGou**, **BetterLyrics (TTML)**, **SimpMusic**, **LyricsPlus**, and **YouTube TimedText**, featuring word-by-word glow sweep, syllable-timed fill, sentence karaoke, automatic **Multi-Script Romanization** (Hindi/Devanagari, Japanese Kanji via Kuromoji, Korean Hangul, Arabic, Cyrillic, Greek, etc.), and **Persistent Lyrics Mode** across track skips.
-- **VDS 2.2 Dynamic Glass UI & Always-On Frosted Popup Blur** — Every popup, selection dialog, queue sheet, track details card, and share overlay automatically blurs the underlying screen for crisp legibility. Includes `VelvetGooSwitch` metaball toggles, `VelvetElasticSlider` pure-white timeline with velocity stretch, dimmed full-bleed blurred photo backdrop with inner glass rim lighting, and instant 1-frame transitions when **Reduce animations** is enabled.
-- **Library Structural Skeleton Loader & Parallel Token-Ranked Search** — Smooth shimmer skeleton mirroring the exact loaded Library hierarchy (Liked Music, square & circular carousels, and Recently Played rows), plus parallel unfiltered + Songs-filtered YouTube Music search ranked by query-token relevance.
-- **Google Calendar Indian Festival Theme & Logo Sync** — Automatically syncs variable lunar/solar Indian festival dates from Google Calendar's official Indian Holidays feed (`en.indian#holiday@group.v.calendar.google.com`), activating festive app branding 15 days prior and automatically reverting the day after each festival ends without requiring an app update.
+- **Custom App Icon Switcher** — Pick from 6 launcher icon styles (**Default**, **Cartoon DJ**, **Cyber**, **Kawaii**, **Shinobi**, and **Sorcerer**) right from Settings via `AppIconPickerDialog` and `AppIconManager`.
+- **Upgraded Recommendation Engine & Mixes** — Refactored local recommendation pipeline with `VelvetRecommendationEngine` and `VelvetMixGenerator` for smarter Quick Picks, affinity queues, and home feed personalization.
+- **Improved Search & Track Matching** — Introduced `VelvetSearchEngine` and `VelvetTrackMatcher` (with unit tests) for more accurate search ranking, cleaner result matching, and faster playback resolution.
+- **Room Database v4 & Stream Mapping Cache** — Added `StreamMappingDao` and `RoomStreamMappingRepository` (Room schema `4.json`) to cache resolved stream mappings locally for faster repeat playback.
+- **Notification Like Toggle & Sync** — Added heart outline/filled icons to media notifications with `TrackLikeSync` so you can like or unlike tracks directly from the notification shade.
+- **Full Velvet Rebrand Cleanup & Ambient Polish** — Standardized core design tokens and components (`VelvetTokens`, `VelvetGooSwitch`, `VelvetElasticSlider`, `VelvetKaraokeView`, `VelvetSearchViewModel`), removed legacy festival-icon sync, and refined `HomeAmbientCanvas`.
 
 ## Download
 
-Get the latest **v1.0.5** release directly from **[GitHub Releases](https://github.com/UmangSattawan/Velvet/releases/latest)**:
+Get the latest **v1.0.6** release directly from **[GitHub Releases](https://github.com/UmangSattawan/Velvet/releases/latest)**:
 
-- **Latest Version:** `v1.0.5`
+- **Latest Version:** `v1.0.6`
 - **Minimum OS:** Android 8.0 (API 26) or newer
 - **Install:** Download the latest release APK from Releases and allow installation from your browser or file manager if prompted.
 
@@ -94,7 +95,7 @@ Get the latest **v1.0.5** release directly from **[GitHub Releases](https://gith
 - **Full-Screen Landscape Study Mode** — Dedicated landscape study companion with live clock & date, glowing ambient album poster, auto-hiding Liquid Glass transport deck, and optional unboxed flowing synced lyrics.
 - **Parallel Token-Ranked Search & Autocomplete** — Simultaneous unfiltered + Songs-filtered YouTube Music search with token relevance scoring, live search suggestions, and local search history.
 - **Library Structural Skeleton Loader & Account Sync** — Realistic shimmer skeleton mirroring Liked Music, Playlists/Albums carousels, circular Artist avatars, and Recently Played rows.
-- **Google Calendar Festival Branding Sync** — Automatic 15-day pre-festival branding for major Indian festivals via Google Calendar iCal sync with automatic next-day revert.
+- **Custom App Icon Switcher** — Switch between 6 launcher icon styles (**Default**, **Cartoon DJ**, **Cyber**, **Kawaii**, **Shinobi**, **Sorcerer**) right from Settings.
 - **Built-In GitHub Releases Updater** — Silent background release checks on launch with a blurred Liquid Glass update dialog and direct APK download link.
 - **YouTube Premium Audio Detection** — Automatically detects active YouTube Premium membership to unlock higher-bitrate audio streams (256 kbps+).
 - **Background Playback (Media3)** — Gapless ExoPlayer playback, persistent queue restoration, lock-screen controls, and OEM Dynamic Island / Android 16 Live Updates media pill support.
@@ -106,7 +107,7 @@ Get the latest **v1.0.5** release directly from **[GitHub Releases](https://gith
 - **DI & Async:** Dagger / Hilt, Kotlin Coroutines & Flow
 - **Media, Lyrics & Transliteration:** AndroidX Media3 (ExoPlayer & MediaSession), ICU `Transliterator`, Kuromoji (`kuromoji-ipadic`) for Japanese Kanji-to-Romaji
 - **Networking:** Ktor, OkHttp 4, Coil 3, InnerTubeX
-- **Persistence:** Room Database v3 (`song`, `artist`, `song_artist_map`, `event`, `related_song_map`, `queues`, `search_history`), AES-GCM Keystore `SessionVault`
+- **Persistence:** Room Database v4 (`song`, `artist`, `song_artist_map`, `event`, `related_song_map`, `queues`, `search_history`, `stream_mappings`), AES-GCM Keystore `SessionVault`
 - **Optimization:** R8 Full Mode, Resource Shrinking, ART Baseline Profile
 
 ## Project Structure
@@ -115,8 +116,8 @@ Get the latest **v1.0.5** release directly from **[GitHub Releases](https://gith
 | --- | --- |
 | `:app` | Application entry point, navigation host, floating chrome, update popup, and DI bindings |
 | `:core:auth` | Google sign-in WebView flow and AES-GCM encrypted local session vault |
-| `:core:database` | Room v3 database for 4-layer recommendation telemetry, related-song graph, search history, and persisted playback queues |
-| `:core:designsystem` | VDS 2.2 Liquid Glass / Obsidian Glass components, Google Calendar festival logo sync, goo switches, elastic slider, and 144Hz motion tokens |
+| `:core:database` | Room v4 database for 4-layer recommendation telemetry, related-song graph, stream mappings, search history, and persisted playback queues |
+| `:core:designsystem` | VDS 2.2 Liquid Glass / Obsidian Glass components, custom app icon switcher, goo switches, elastic slider, and 144Hz motion tokens |
 | `:core:share` | Frosted share sheet and high-res card/link generation for tracks, albums, artists, and playlists |
 | `:core:ui` | Shared catalog cards, rows, carousels, and screen state views |
 | `:data` | 4-layer recommendation engine, 6-provider lyrics orchestrator, romanizer, and repositories |
