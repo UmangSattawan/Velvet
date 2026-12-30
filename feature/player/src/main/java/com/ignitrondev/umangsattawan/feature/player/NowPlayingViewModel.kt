@@ -18,6 +18,7 @@ import com.ignitrondev.umangsattawan.domain.repository.CatalogRepository
 import com.ignitrondev.umangsattawan.domain.repository.LibraryRepository
 import com.ignitrondev.umangsattawan.domain.repository.LyricsRepository
 import com.ignitrondev.umangsattawan.domain.repository.ShareLinks
+import com.ignitrondev.umangsattawan.domain.repository.TrackLikeSync
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,14 +92,44 @@ class NowPlayingViewModel @Inject constructor(
             ) { account, trackId, refresh ->
                 trackId.takeIf { account is AuthState.SignedIn } to refresh
             }.distinctUntilChanged().collectLatest { (trackId, _) ->
-                _like.value = LikeUiState(trackId = trackId)
-                if (trackId == null) return@collectLatest
+                if (trackId == null) {
+                    _like.value = LikeUiState()
+                    return@collectLatest
+                }
+                val known = TrackLikeSync.get(trackId)
+                _like.value = LikeUiState(trackId = trackId, liked = known)
                 val liked = try {
                     library.isTrackLiked(trackId)
                 } catch (error: CatalogException) {
-                    null // Unknown: the button stays hidden rather than guessing.
+                    null // Unknown: keep existing state or hidden rather than guessing.
                 }
-                _like.update { if (it.trackId == trackId) it.copy(liked = liked) else it }
+                if (liked != null) {
+                    TrackLikeSync.set(trackId, liked)
+                }
+                _like.update { state ->
+                    when {
+                        state.trackId != trackId -> state
+                        state.pending -> state
+                        liked != null -> state.copy(liked = liked)
+                        else -> state
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            TrackLikeSync.states.collectLatest { syncedMap ->
+                val current = _like.value
+                val trackId = current.trackId ?: return@collectLatest
+                val synced = syncedMap[trackId] ?: return@collectLatest
+                if (current.liked != synced && !current.pending) {
+                    _like.update { state ->
+                        if (state.trackId == trackId && !state.pending && state.liked != synced) {
+                            state.copy(liked = synced, failed = false)
+                        } else {
+                            state
+                        }
+                    }
+                }
             }
         }
     }
@@ -148,13 +179,18 @@ class NowPlayingViewModel @Inject constructor(
         val trackId = current.trackId ?: return
         val liked = current.liked ?: return
         if (current.pending) return
-        _like.value = current.copy(liked = !liked, pending = true, failed = false)
+        val targetLiked = !liked
+        _like.value = current.copy(liked = targetLiked, pending = true, failed = false)
+        TrackLikeSync.set(trackId, targetLiked)
         viewModelScope.launch {
             val failed = try {
-                library.setTrackLiked(trackId, !liked)
+                library.setTrackLiked(trackId, targetLiked)
                 false
             } catch (error: CatalogException) {
                 true
+            }
+            if (failed) {
+                TrackLikeSync.set(trackId, liked)
             }
             _like.update { state ->
                 when {

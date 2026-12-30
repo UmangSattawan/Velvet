@@ -11,12 +11,14 @@ import com.ignitrondev.umangsattawan.data.repository.DefaultLyricsRepository
 import com.ignitrondev.umangsattawan.data.repository.GitHubReleaseRepository
 import com.ignitrondev.umangsattawan.data.repository.RoomPlaybackSnapshotRepository
 import com.ignitrondev.umangsattawan.data.repository.RoomSearchHistoryRepository
+import com.ignitrondev.umangsattawan.data.repository.RoomStreamMappingRepository
 import com.ignitrondev.umangsattawan.domain.repository.CatalogRepository
 import com.ignitrondev.umangsattawan.domain.repository.LibraryRepository
 import com.ignitrondev.umangsattawan.domain.repository.LyricsRepository
 import com.ignitrondev.umangsattawan.domain.repository.PlaybackSnapshotRepository
 import com.ignitrondev.umangsattawan.domain.repository.RecommendationRepository
 import com.ignitrondev.umangsattawan.domain.repository.SearchHistoryRepository
+import com.ignitrondev.umangsattawan.domain.repository.StreamMappingRepository
 import com.ignitrondev.umangsattawan.domain.update.AppReleaseRepository
 import com.ignitrondev.umangsattawan.domain.update.AppUpdates
 import dagger.Binds
@@ -50,4 +52,7 @@ internal abstract class DataModule {
 
     @Binds
     abstract fun bindAppUpdates(impl: DefaultAppUpdates): AppUpdates
+
+    @Binds
+    abstract fun bindStreamMappingRepository(impl: RoomStreamMappingRepository): StreamMappingRepository
 }

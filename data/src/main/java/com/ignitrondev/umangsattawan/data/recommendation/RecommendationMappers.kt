@@ -89,7 +89,9 @@ internal fun AlbumPlaySummary.toAlbumSummary(): MusicAlbum = MusicAlbum(
 internal fun MusicTrack.passesContentFilter(
     blockedArtistIds: Set<String>,
     filter: ContentFilterConfig,
+    dislikedSongIds: Set<String> = emptySet(),
 ): Boolean {
+    if (id in dislikedSongIds) return false
     if (filter.hideVideos && isVideo) return false
     if (filter.hideExplicit && isExplicit) return false
     if (blockedArtistIds.isNotEmpty()) {
@@ -106,8 +108,9 @@ internal fun MusicTrack.passesContentFilter(
 internal fun CatalogItem.passesContentFilter(
     blockedArtistIds: Set<String>,
     filter: ContentFilterConfig,
+    dislikedSongIds: Set<String> = emptySet(),
 ): Boolean = when (this) {
-    is MusicTrack -> passesContentFilter(blockedArtistIds, filter)
+    is MusicTrack -> passesContentFilter(blockedArtistIds, filter, dislikedSongIds)
     is MusicArtist -> id !in blockedArtistIds
     is MusicAlbum -> {
         if (filter.hideExplicit && isExplicit) return false

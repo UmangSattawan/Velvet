@@ -19,4 +19,6 @@
     <string name="update_media_video_title">Video Preview</string>
     <string name="update_media_video_subtitle">Tap to watch</string>
     <string name="update_media_close_preview">Close preview</string>
+    <string name="notification_action_like">Like</string>
+    <string name="notification_action_unlike">Remove like</string>
 </resources>

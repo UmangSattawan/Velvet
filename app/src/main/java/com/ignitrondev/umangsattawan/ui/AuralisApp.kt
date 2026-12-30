@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -89,12 +93,12 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.LocalBottomChro
 import com.ignitrondev.umangsattawan.core.designsystem.component.LocalLiquidGlassEnabled
 import com.ignitrondev.umangsattawan.core.designsystem.component.glassNavigationBarPadding
 import com.ignitrondev.umangsattawan.core.designsystem.component.prefetchArtworkAndWash
-import com.ignitrondev.umangsattawan.core.designsystem.component.yumaSheetBackdropRecession
+import com.ignitrondev.umangsattawan.core.designsystem.component.velvetSheetBackdropRecession
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.umangsattawan.core.designsystem.motion.pressScale
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
 import com.ignitrondev.umangsattawan.core.designsystem.theme.LocalDisableAnimations
-import com.ignitrondev.umangsattawan.core.designsystem.theme.YumaMotion
+import com.ignitrondev.umangsattawan.core.designsystem.theme.VelvetMotion
 import com.ignitrondev.umangsattawan.domain.player.PlaybackError
 import com.ignitrondev.umangsattawan.feature.browse.navigation.navigateToArtist
 import com.ignitrondev.umangsattawan.feature.player.NowPlayingScreen
@@ -117,6 +121,16 @@ fun AuralisApp(
     appViewModel: AppViewModel = hiltViewModel(),
 ) {
     val player = appViewModel.player
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                player.restoreLastSessionIfNeeded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val playerUi by remember(player) {
         player.state.distinctUntilChanged { old, new ->
             old.currentTrack == new.currentTrack &&
@@ -161,7 +175,7 @@ fun AuralisApp(
     val disableAnimations = LocalDisableAnimations.current || motion.reducedMotion
     val playerRecessionProgress by animateFloatAsState(
         targetValue = if (showPlayer) 1f else 0f,
-        animationSpec = YumaMotion.morphSpring(disableAnimations),
+        animationSpec = VelvetMotion.morphSpring(disableAnimations),
         label = "playerSheetBackdropRecession",
     )
     val updateBackdropBlurDp by animateDpAsState(

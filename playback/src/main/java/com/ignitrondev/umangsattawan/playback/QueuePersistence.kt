@@ -15,7 +15,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Keeps the player's queue and progress on the device so playback can continue after the app
@@ -75,14 +77,63 @@ internal class QueuePersistence(
         writes.launch { runCatching { snapshots.saveProgress(index, position, shuffle, repeat) } }
     }
 
-    /** Stops the periodic save after a final one. Pending writes still complete. */
-    fun release() {
+    /** Saves both the queue and current progress if the player has items. */
+    fun saveNow() {
+        if (player.mediaItemCount == 0) return
+        saveQueue()
         saveProgress()
+    }
+
+    /**
+     * Synchronously flushes the active queue and playback position to Room (bounded to 450 ms)
+     * so swiping the app away from Recents never loses the last played track if Android kills
+     * the process immediately after `onTaskRemoved`.
+     */
+    fun flushBlocking() {
+        val count = player.mediaItemCount
+        if (count == 0) return
+        val queue = (0 until count).map { MediaItems.toTrack(player.getMediaItemAt(it)) }
+        if (queue.isEmpty()) return
+        val ids = queue.map { it.id }
+        val index = player.currentMediaItemIndex.coerceIn(0, queue.lastIndex)
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val shuffle = player.shuffleModeEnabled
+        val repeat = player.repeatMode.toRepeatMode()
+        savedQueueIds = ids
+        runBlocking {
+            withTimeoutOrNull(FLUSH_TIMEOUT_MS) {
+                withContext(writes.coroutineContext) {
+                    runCatching {
+                        snapshots.saveQueue(queue)
+                        snapshots.saveProgress(index, position, shuffle, repeat)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Stops periodic saving after a final save of any active queue/progress, and detaches the
+     * listener immediately so subsequent teardown calls (`player.clearMediaItems()`) never erase
+     * the saved queue from Room. Pending writes still complete.
+     */
+    fun release() {
+        if (player.mediaItemCount > 0) {
+            saveQueue()
+            saveProgress()
+        }
+        restored = false
+        ticker?.cancel()
+        ticker = null
+        runCatching { player.removeListener(this) }
         main.cancel()
     }
 
     private fun saveQueue() {
-        val queue = (0 until player.mediaItemCount).map { MediaItems.toTrack(player.getMediaItemAt(it)) }
+        val count = player.mediaItemCount
+        if (count == 0) return
+        val queue = (0 until count).map { MediaItems.toTrack(player.getMediaItemAt(it)) }
+        if (queue.isEmpty()) return
         val ids = queue.map { it.id }
         if (ids == savedQueueIds) return
         savedQueueIds = ids
@@ -105,6 +156,7 @@ internal class QueuePersistence(
 
     private companion object {
         const val SAVE_INTERVAL_MS = 10_000L
+        const val FLUSH_TIMEOUT_MS = 450L
 
         val PROGRESS_EVENTS = intArrayOf(
             Player.EVENT_TIMELINE_CHANGED,

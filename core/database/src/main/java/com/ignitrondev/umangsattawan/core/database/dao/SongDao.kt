@@ -10,9 +10,11 @@ import androidx.room.Query
 import com.ignitrondev.umangsattawan.core.database.entity.AlbumPlaySummary
 import com.ignitrondev.umangsattawan.core.database.entity.ArtistEntity
 import com.ignitrondev.umangsattawan.core.database.entity.EventEntity
+import com.ignitrondev.umangsattawan.core.database.entity.HourPlayBucket
 import com.ignitrondev.umangsattawan.core.database.entity.RelatedSongMapEntity
 import com.ignitrondev.umangsattawan.core.database.entity.SongArtistMapEntity
 import com.ignitrondev.umangsattawan.core.database.entity.SongEntity
+import com.ignitrondev.umangsattawan.core.database.entity.TrackLikeSourceEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -40,6 +42,13 @@ interface SongDao {
         """
         UPDATE song
         SET totalPlayTime = totalPlayTime + :deltaMs,
+            playCount = playCount + 1,
+            avgCompletionRatio = CASE
+                WHEN :completionRatio > 0 THEN
+                    CASE WHEN playCount = 0 THEN :completionRatio
+                    ELSE (avgCompletionRatio * 0.7) + (:completionRatio * 0.3) END
+                ELSE avgCompletionRatio
+            END,
             lastPlayedAt = :playedAt,
             title = CASE WHEN :title != '' THEN :title ELSE title END,
             thumbnailUrl = COALESCE(:thumbnailUrl, thumbnailUrl),
@@ -54,6 +63,7 @@ interface SongDao {
     suspend fun incrementPlayStats(
         songId: String,
         deltaMs: Long,
+        completionRatio: Float,
         playedAt: Long,
         title: String,
         thumbnailUrl: String?,
@@ -70,11 +80,58 @@ interface SongDao {
     @Query("SELECT id FROM artist WHERE isBlocked = 1")
     suspend fun blockedArtistIds(): List<String>
 
+    @Query("SELECT id FROM song WHERE isDisliked = 1")
+    suspend fun dislikedSongIds(): List<String>
+
+    @Query("SELECT id FROM song WHERE isDisliked = 1")
+    fun observeDislikedSongIds(): Flow<List<String>>
+
+    @Query("UPDATE song SET isDisliked = :disliked WHERE id = :songId")
+    suspend fun setTrackDisliked(songId: String, disliked: Boolean)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrackLikeSource(entity: TrackLikeSourceEntity)
+
+    @Query("SELECT DISTINCT trackId FROM track_like_source WHERE liked = 1")
+    fun observeUnifiedLikedTrackIds(): Flow<List<String>>
+
+    @Query("SELECT trackId FROM track_like_source WHERE liked = 1")
+    suspend fun unifiedLikedTrackIds(): List<String>
+
+    @Query("SELECT * FROM song WHERE liked = 1 AND isDisliked = 0 ORDER BY lastPlayedAt DESC LIMIT :limit")
+    suspend fun likedSongs(limit: Int = 20): List<SongEntity>
+
     @Query("UPDATE artist SET isBlocked = :blocked WHERE id = :artistId")
     suspend fun setArtistBlocked(artistId: String, blocked: Boolean)
 
     @Query("UPDATE song SET isPinned = CASE WHEN isPinned = 1 THEN 0 ELSE 1 END WHERE id = :songId")
     suspend fun togglePin(songId: String)
+
+    @Query(
+        """
+        SELECT * FROM song
+        WHERE isDisliked = 0
+          AND (
+              title LIKE '%' || :query || '%'
+              OR artistText LIKE '%' || :query || '%'
+              OR COALESCE(albumName, '') LIKE '%' || :query || '%'
+          )
+        ORDER BY isPinned DESC, playCount DESC, totalPlayTime DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchLocalLibrary(query: String, limit: Int = 20): List<SongEntity>
+
+    @Query(
+        """
+        SELECT CAST(strftime('%H', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) AS hourOfDay,
+               SUM(playTime) AS totalPlayTime
+        FROM event
+        GROUP BY hourOfDay
+        ORDER BY totalPlayTime DESC
+        """,
+    )
+    suspend fun listeningCountsByHour(): List<HourPlayBucket>
 
     @Query("SELECT EXISTS(SELECT 1 FROM related_song_map WHERE songId = :songId)")
     suspend fun hasRelatedSongs(songId: String): Boolean
@@ -84,6 +141,7 @@ interface SongDao {
         SELECT s.* FROM related_song_map r
         JOIN song s ON r.relatedSongId = s.id
         WHERE r.songId = :songId
+          AND s.isDisliked = 0
           AND NOT EXISTS (
               SELECT 1 FROM song_artist_map sam
               JOIN artist a ON a.id = sam.artistId
@@ -98,6 +156,7 @@ interface SongDao {
         SELECT s.* FROM related_song_map r
         JOIN song s ON r.relatedSongId = s.id
         WHERE r.songId = :songId
+          AND s.isDisliked = 0
           AND NOT EXISTS (
               SELECT 1 FROM song_artist_map sam
               JOIN artist a ON a.id = sam.artistId
@@ -136,13 +195,14 @@ interface SongDao {
                 LIMIT 10
             )
         )
+          AND s.isDisliked = 0
           AND NOT EXISTS (
               SELECT 1 FROM song_artist_map sam
               JOIN artist a ON a.id = sam.artistId
               WHERE sam.songId = s.id AND a.isBlocked = 1
           )
         GROUP BY s.id
-        ORDER BY COUNT(DISTINCT r.songId) DESC, s.totalPlayTime DESC, s.id ASC
+        ORDER BY COUNT(DISTINCT r.songId) DESC, s.playCount DESC, s.totalPlayTime DESC, s.id ASC
         LIMIT :limit
         """,
     )
@@ -180,6 +240,7 @@ interface SongDao {
         SELECT s.* FROM event e
         JOIN song s ON e.songId = s.id
         WHERE e.timestamp >= :fromTimeStamp AND e.timestamp <= :toTimeStamp
+          AND s.isDisliked = 0
           AND NOT EXISTS (
               SELECT 1 FROM song_artist_map sam
               JOIN artist a ON a.id = sam.artistId
@@ -271,11 +332,12 @@ interface SongDao {
             GROUP BY songId
             HAVING lastTs < :thirtyDaysAgoMs
         ) hist ON hist.songId = s.id
-        WHERE NOT EXISTS (
-            SELECT 1 FROM song_artist_map sam
-            JOIN artist a ON a.id = sam.artistId
-            WHERE sam.songId = s.id AND a.isBlocked = 1
-        )
+        WHERE s.isDisliked = 0
+          AND NOT EXISTS (
+              SELECT 1 FROM song_artist_map sam
+              JOIN artist a ON a.id = sam.artistId
+              WHERE sam.songId = s.id AND a.isBlocked = 1
+          )
         ORDER BY hist.playCount DESC, hist.totalTime DESC
         LIMIT :limit
         """,
@@ -286,6 +348,7 @@ interface SongDao {
         """
         SELECT * FROM song
         WHERE totalPlayTime > 0
+          AND isDisliked = 0
           AND NOT EXISTS (
               SELECT 1 FROM song_artist_map sam
               JOIN artist a ON a.id = sam.artistId

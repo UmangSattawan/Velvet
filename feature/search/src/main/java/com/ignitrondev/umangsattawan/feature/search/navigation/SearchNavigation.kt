@@ -14,7 +14,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data object SearchRoute
 
-fun NavController.navigateToSearch(navOptions: NavOptions? = null) = navigate(SearchRoute, navOptions)
+fun NavController.navigateToSearch(navOptions: NavOptions? = null) = navigate(
+    SearchRoute,
+    navOptions ?: NavOptions.Builder().setLaunchSingleTop(true).build(),
+)
 
 fun NavGraphBuilder.searchScreen(actions: CatalogActions) {
     composable<SearchRoute> {

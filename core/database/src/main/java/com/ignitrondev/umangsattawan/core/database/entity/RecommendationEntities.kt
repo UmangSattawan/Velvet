@@ -31,6 +31,9 @@ data class SongEntity(
     @ColumnInfo(defaultValue = "0") val totalPlayTime: Long = 0L,
     @ColumnInfo(defaultValue = "0") val isPinned: Boolean = false,
     @ColumnInfo(defaultValue = "0") val liked: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val isDisliked: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val playCount: Int = 0,
+    @ColumnInfo(defaultValue = "0.0") val avgCompletionRatio: Float = 0f,
     @ColumnInfo(defaultValue = "0") val inLibrary: Long? = null,
     @ColumnInfo(defaultValue = "0") val lastPlayedAt: Long = 0L,
 )
@@ -141,5 +144,43 @@ data class AlbumPlaySummary(
     val albumName: String,
     val thumbnailUrl: String?,
     val artistText: String,
+    val totalPlayTime: Long,
+)
+
+/** Room-cached verified catalog-track-to-stream mapping for fast repeat playback. */
+@Entity(
+    tableName = "stream_mapping",
+    indices = [Index(value = ["expiresAtMs"])],
+)
+data class StreamMappingEntity(
+    @PrimaryKey val trackId: String,
+    val sourceId: String,
+    val streamUrl: String,
+    val headersJson: String? = null,
+    val mimeType: String? = null,
+    val contentLengthBytes: Long? = null,
+    val chunkSizeBytes: Long? = null,
+    val expiresAtMs: Long? = null,
+    val loudnessDb: Double? = null,
+    val bitrateBps: Int? = null,
+    @ColumnInfo(defaultValue = "0") val isPremiumQuality: Boolean = false,
+    val verifiedAtMs: Long = 0L,
+)
+
+/** Source-separated track Like flag so multi-source likes never clobber one another. */
+@Entity(
+    tableName = "track_like_source",
+    primaryKeys = ["trackId", "sourceId"],
+    indices = [Index(value = ["trackId"]), Index(value = ["liked"])],
+)
+data class TrackLikeSourceEntity(
+    val trackId: String,
+    val sourceId: String,
+    val liked: Boolean,
+    val updatedAtMs: Long,
+)
+
+data class HourPlayBucket(
+    val hourOfDay: Int,
     val totalPlayTime: Long,
 )

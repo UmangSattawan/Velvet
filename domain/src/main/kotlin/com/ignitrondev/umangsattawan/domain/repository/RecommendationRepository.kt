@@ -60,4 +60,13 @@ interface RecommendationRepository {
 
     /** Pins or unpins a track in Speed Dial. */
     suspend fun toggleSpeedDialPin(trackId: String)
+
+    /** Marks a track as disliked (or undoes dislike) to exclude it from shelves, seeds, and queues. */
+    suspend fun setTrackDisliked(trackId: String, disliked: Boolean) = Unit
+
+    /** Reactive stream of disliked track IDs for dimming queue rows and negative-signal hygiene. */
+    fun observeDislikedTrackIds(): Flow<Set<String>> = kotlinx.coroutines.flow.flowOf(emptySet())
+
+    /** Stores a source-specific like flag while keeping unified UI like state consistent. */
+    suspend fun recordSourceTrackLike(trackId: String, sourceId: String, liked: Boolean) = Unit
 }

@@ -6,6 +6,7 @@ package com.ignitrondev.umangsattawan.feature.settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,11 +66,11 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.GlassLayers
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
 import com.ignitrondev.umangsattawan.core.designsystem.component.LocalBottomChromePadding
-import com.ignitrondev.umangsattawan.core.designsystem.component.YumaGooSwitch
-import com.ignitrondev.umangsattawan.core.designsystem.component.YumaSegmentPosition
-import com.ignitrondev.umangsattawan.core.designsystem.component.YumaSegmentedGroup
-import com.ignitrondev.umangsattawan.core.designsystem.component.YumaSegmentedPreferenceRow
-import com.ignitrondev.umangsattawan.core.designsystem.component.YumaSegmentedSelectionDialog
+import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetGooSwitch
+import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetSegmentPosition
+import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetSegmentedGroup
+import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetSegmentedPreferenceRow
+import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetSegmentedSelectionDialog
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AppearancePreferences
 import com.ignitrondev.umangsattawan.core.designsystem.theme.AuralisTheme
@@ -94,8 +96,11 @@ fun SettingsScreen(
     val colors = AuralisTheme.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
+    val context = LocalContext.current
     val motion = AuralisTheme.motion
     var activePopupCount by remember { mutableIntStateOf(0) }
+    var showIconPicker by remember { mutableStateOf(false) }
+    val selectedIcon by com.ignitrondev.umangsattawan.core.designsystem.theme.AppIconManager.selectedIcon.collectAsStateWithLifecycle()
     val popupBlurDp by animateDpAsState(
         targetValue = if (activePopupCount > 0) 16.dp else 0.dp,
         animationSpec = if (motion.reducedMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 360f),
@@ -124,17 +129,35 @@ fun SettingsScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            Image(
-                painter = painterResource(com.ignitrondev.umangsattawan.core.designsystem.theme.rememberActiveVelvetMarkRes()),
-                contentDescription = "Velvet logo",
-                contentScale = ContentScale.Crop,
+            Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(13.dp)),
-            )
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Change app icon",
+                        onClick = {
+                            if (!showIconPicker) {
+                                showIconPicker = true
+                                activePopupCount += 1
+                            }
+                        },
+                    )
+                    .testTag("settings_app_icon_button"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(com.ignitrondev.umangsattawan.core.designsystem.theme.rememberActiveVelvetMarkRes()),
+                    contentDescription = "Change Velvet app icon",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(13.dp)),
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.feature_settings_title),
@@ -142,11 +165,26 @@ fun SettingsScreen(
                     color = colors.contentPrimary,
                 )
                 Text(
-                    text = stringResource(R.string.feature_settings_installed_version, viewModel.installedVersion),
+                    text = stringResource(R.string.feature_settings_installed_version, viewModel.installedVersion) + " · Tap icon to switch",
                     style = AuralisTheme.typography.labelSmall,
                     color = colors.contentSecondary,
                 )
             }
+        }
+
+        if (showIconPicker) {
+            AppIconPickerDialog(
+                selectedIcon = selectedIcon,
+                onSelect = { icon ->
+                    com.ignitrondev.umangsattawan.core.designsystem.theme.AppIconManager.selectIcon(context, icon)
+                },
+                onDismiss = {
+                    if (showIconPicker) {
+                        showIconPicker = false
+                        activePopupCount = (activePopupCount - 1).coerceAtLeast(0)
+                    }
+                },
+            )
         }
 
         NowPlayingCard(
@@ -224,8 +262,8 @@ private fun AppearanceSection(
     val animationsDisabled by AppearancePreferences.animationsDisabled.collectAsStateWithLifecycle()
     var showAmbientDialog by remember { mutableStateOf(false) }
 
-    YumaSegmentedGroup(title = stringResource(R.string.feature_settings_appearance)) {
-        YumaSegmentedPreferenceRow(
+    VelvetSegmentedGroup(title = stringResource(R.string.feature_settings_appearance)) {
+        VelvetSegmentedPreferenceRow(
             title = stringResource(R.string.feature_settings_liquid_glass_title),
             subtitle = stringResource(
                 if (liquidGlassEnabled) {
@@ -236,11 +274,11 @@ private fun AppearanceSection(
             ),
             icon = AuralisIcons.Expand,
             badgeIndex = 0,
-            position = YumaSegmentPosition.First,
+            position = VelvetSegmentPosition.First,
             onClick = { AppearancePreferences.setLiquidGlassEnabled(context, !liquidGlassEnabled) },
             modifier = Modifier.testTag("settings_liquid_glass_toggle"),
             trailing = {
-                YumaGooSwitch(
+                VelvetGooSwitch(
                     checked = liquidGlassEnabled,
                     onCheckedChange = { enabled ->
                         AppearancePreferences.setLiquidGlassEnabled(context, enabled)
@@ -250,12 +288,12 @@ private fun AppearanceSection(
             },
         )
 
-        YumaSegmentedPreferenceRow(
+        VelvetSegmentedPreferenceRow(
             title = "Home ambient backdrop",
             subtitle = homeAmbientPreset.label,
             icon = AuralisIcons.Home,
             badgeIndex = 1,
-            position = YumaSegmentPosition.Middle,
+            position = VelvetSegmentPosition.Middle,
             onClick = {
                 if (!showAmbientDialog) {
                     showAmbientDialog = true
@@ -273,7 +311,7 @@ private fun AppearanceSection(
             },
         )
 
-        YumaSegmentedPreferenceRow(
+        VelvetSegmentedPreferenceRow(
             title = "Reduce animations",
             subtitle = if (animationsDisabled) {
                 "Instant transitions and static backdrops"
@@ -282,11 +320,11 @@ private fun AppearanceSection(
             },
             icon = AuralisIcons.Settings,
             badgeIndex = 2,
-            position = YumaSegmentPosition.Last,
+            position = VelvetSegmentPosition.Last,
             onClick = { AppearancePreferences.setAnimationsDisabled(context, !animationsDisabled) },
             modifier = Modifier.testTag("settings_reduce_animations_row"),
             trailing = {
-                YumaGooSwitch(
+                VelvetGooSwitch(
                     checked = animationsDisabled,
                     onCheckedChange = { disabled ->
                         AppearancePreferences.setAnimationsDisabled(context, disabled)
@@ -298,7 +336,7 @@ private fun AppearanceSection(
     }
 
     if (showAmbientDialog) {
-        YumaSegmentedSelectionDialog(
+        VelvetSegmentedSelectionDialog(
             title = "Home ambient backdrop",
             options = HomeAmbientPreset.entries,
             selectedOption = homeAmbientPreset,
@@ -325,13 +363,13 @@ private fun DiscoveryAndLyricsSection(
     val hideVideos by AppearancePreferences.hideVideos.collectAsStateWithLifecycle()
     var showQuickPicksDialog by remember { mutableStateOf(false) }
 
-    YumaSegmentedGroup(title = "Discovery & Lyrics") {
-        YumaSegmentedPreferenceRow(
+    VelvetSegmentedGroup(title = "Discovery & Lyrics") {
+        VelvetSegmentedPreferenceRow(
             title = "Quick picks mode",
             subtitle = quickPicksMode.label,
             icon = AuralisIcons.Shuffle,
             badgeIndex = 3,
-            position = YumaSegmentPosition.First,
+            position = VelvetSegmentPosition.First,
             onClick = {
                 if (!showQuickPicksDialog) {
                     showQuickPicksDialog = true
@@ -349,7 +387,7 @@ private fun DiscoveryAndLyricsSection(
             },
         )
 
-        YumaSegmentedPreferenceRow(
+        VelvetSegmentedPreferenceRow(
             title = "Lyrics romanization",
             subtitle = if (romanizeLyrics) {
                 "Show phonetic pronunciation below non-Latin lyrics"
@@ -358,11 +396,11 @@ private fun DiscoveryAndLyricsSection(
             },
             icon = AuralisIcons.Lyrics,
             badgeIndex = 0,
-            position = YumaSegmentPosition.Middle,
+            position = VelvetSegmentPosition.Middle,
             onClick = { AppearancePreferences.setRomanizeLyricsEnabled(context, !romanizeLyrics) },
             modifier = Modifier.testTag("settings_romanize_lyrics_row"),
             trailing = {
-                YumaGooSwitch(
+                VelvetGooSwitch(
                     checked = romanizeLyrics,
                     onCheckedChange = { enabled ->
                         AppearancePreferences.setRomanizeLyricsEnabled(context, enabled)
@@ -372,16 +410,16 @@ private fun DiscoveryAndLyricsSection(
             },
         )
 
-        YumaSegmentedPreferenceRow(
+        VelvetSegmentedPreferenceRow(
             title = "Hide explicit tracks",
             subtitle = "Filter explicit songs from mixes and recommendations",
             icon = AuralisIcons.Close,
             badgeIndex = 1,
-            position = YumaSegmentPosition.Middle,
+            position = VelvetSegmentPosition.Middle,
             onClick = { AppearancePreferences.setHideExplicit(context, !hideExplicit) },
             modifier = Modifier.testTag("settings_hide_explicit_row"),
             trailing = {
-                YumaGooSwitch(
+                VelvetGooSwitch(
                     checked = hideExplicit,
                     onCheckedChange = { hide -> AppearancePreferences.setHideExplicit(context, hide) },
                     modifier = Modifier.testTag("settings_hide_explicit_switch"),
@@ -389,16 +427,16 @@ private fun DiscoveryAndLyricsSection(
             },
         )
 
-        YumaSegmentedPreferenceRow(
+        VelvetSegmentedPreferenceRow(
             title = "Hide music videos",
             subtitle = "Prefer audio tracks in discovery and auto-mix",
             icon = AuralisIcons.Queue,
             badgeIndex = 2,
-            position = YumaSegmentPosition.Last,
+            position = VelvetSegmentPosition.Last,
             onClick = { AppearancePreferences.setHideVideos(context, !hideVideos) },
             modifier = Modifier.testTag("settings_hide_videos_row"),
             trailing = {
-                YumaGooSwitch(
+                VelvetGooSwitch(
                     checked = hideVideos,
                     onCheckedChange = { hide -> AppearancePreferences.setHideVideos(context, hide) },
                     modifier = Modifier.testTag("settings_hide_videos_switch"),
@@ -408,7 +446,7 @@ private fun DiscoveryAndLyricsSection(
     }
 
     if (showQuickPicksDialog) {
-        YumaSegmentedSelectionDialog(
+        VelvetSegmentedSelectionDialog(
             title = "Quick picks mode",
             options = QuickPicksPreference.entries,
             selectedOption = quickPicksMode,

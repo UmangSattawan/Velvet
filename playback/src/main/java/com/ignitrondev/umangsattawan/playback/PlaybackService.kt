@@ -36,14 +36,22 @@ import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import com.ignitrondev.umangsattawan.domain.auth.AuthRepository
+import com.ignitrondev.umangsattawan.domain.auth.AuthState
 import com.ignitrondev.umangsattawan.domain.model.MusicTrack
 import com.ignitrondev.umangsattawan.domain.repository.CatalogRepository
+import com.ignitrondev.umangsattawan.domain.repository.LibraryRepository
 import com.ignitrondev.umangsattawan.domain.repository.LyricsRepository
 import com.ignitrondev.umangsattawan.domain.repository.PlaybackSnapshotRepository
 import com.ignitrondev.umangsattawan.domain.repository.RecommendationRepository
+import com.ignitrondev.umangsattawan.domain.repository.TrackLikeSync
 import com.ignitrondev.umangsattawan.provider.api.StreamException
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +60,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -66,8 +75,10 @@ import kotlin.math.roundToInt
  * Owns ExoPlayer and MediaSession for Velvet.
  * - Official Jetpack Media3 MediaSessionService + FOREGROUND_SERVICE_MEDIA_PLAYBACK for
  *   OriginOS Dynamic Island, status bar pill, Android System Media Controls, and lockscreen.
- * - Stops playback cleanly when the user removes the app from Recents (`onTaskRemoved`), while
- *   continuing seamlessly in background when minimized.
+ * - Shows a Spotify-style Heart (Like / Unlike) button in the notification & Control Center
+ *   whenever the user is signed in to their account.
+ * - Completely clears the player, MediaSession, and notification when swiped away from Recents
+ *   (`onTaskRemoved`), while continuing seamlessly in background when minimized.
  * - Runs YouTube Music Radio auto-queuing matching the active track's category & vibe.
  */
 @OptIn(UnstableApi::class)
@@ -81,6 +92,8 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var catalog: CatalogRepository
     @Inject lateinit var recommendations: RecommendationRepository
     @Inject lateinit var lyricsRepository: LyricsRepository
+    @Inject lateinit var authRepository: AuthRepository
+    @Inject lateinit var libraryRepository: LibraryRepository
 
     private var session: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -89,9 +102,18 @@ class PlaybackService : MediaSessionService() {
     private var lastRadioSeedTrackId: String? = null
     private var radioJob: Job? = null
     private var relatedGraphJob: Job? = null
+    private var likeStatusJob: Job? = null
+    private var likeToggleJob: Job? = null
+    private var authObserveJob: Job? = null
+    private var likeSyncJob: Job? = null
     private var activeTrackForTelemetry: MusicTrack? = null
     private var activeTrackPlayStartedAtMs: Long = 0L
     private var accumulatedPlayTimeMs: Long = 0L
+
+    private var needsRestoreAfterTaskRemoved: Boolean = false
+    private var isSignedIn: Boolean = false
+    private var currentLikeTrackId: String? = null
+    private var currentIsLiked: Boolean? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -128,6 +150,42 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(ui.sessionActivity())
             .setBitmapLoader(VelvetBitmapLoader(scope))
             .build()
+
+        startObservers()
+    }
+
+    private fun startObservers() {
+        if (authObserveJob?.isActive != true) {
+            authObserveJob = scope.launch {
+                authRepository.state.collectLatest { state ->
+                    val signedIn = state is AuthState.SignedIn
+                    isSignedIn = signedIn
+                    if (!signedIn) {
+                        likeStatusJob?.cancel()
+                        likeToggleJob?.cancel()
+                        currentIsLiked = null
+                        TrackLikeSync.clear()
+                        updateNotificationLikeButton()
+                    } else {
+                        refreshLikeStatusForCurrentTrack()
+                    }
+                }
+            }
+        }
+        if (likeSyncJob?.isActive != true) {
+            likeSyncJob = scope.launch {
+                TrackLikeSync.states.collectLatest { map ->
+                    if (!isSignedIn) return@collectLatest
+                    val trackId = currentLikeTrackId ?: session?.player?.currentMediaItem?.mediaId ?: return@collectLatest
+                    val synced = map[trackId] ?: return@collectLatest
+                    if (currentIsLiked != synced || currentLikeTrackId != trackId) {
+                        currentLikeTrackId = trackId
+                        currentIsLiked = synced
+                        updateNotificationLikeButton()
+                    }
+                }
+            }
+        }
     }
 
     private fun ensurePlaybackNotificationChannel() {
@@ -150,23 +208,63 @@ class PlaybackService : MediaSessionService() {
         manager.createNotificationChannel(channel)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        val activeSession = session ?: return null
+        if (needsRestoreAfterTaskRemoved) {
+            needsRestoreAfterTaskRemoved = false
+            startObservers()
+            val player = activeSession.player
+            if (persistence == null) {
+                persistence = QueuePersistence(player, snapshots).also {
+                    player.addListener(it)
+                    if (player.mediaItemCount == 0) {
+                        it.restore()
+                    }
+                }
+            } else if (player.mediaItemCount == 0) {
+                persistence?.restore()
+            }
+        }
+        return activeSession
+    }
 
     /**
-     * When the user swipes Velvet away from Recents (closes the minimized app completely),
-     * save progress, stop playback immediately, clear the foreground notification, and shut down.
-     * Simply minimizing/backgrounding the app does NOT call onTaskRemoved, so background playback,
-     * Dynamic Island, and lockscreen controls stay active.
+     * When the user swipes Velvet away from Recents (closes the minimized app completely):
+     * 1. Save queue progress FIRST so reopening immediately or later restores the queue & history.
+     * 2. Stop playback, clear media items, clear custom buttons, and dismiss the foreground
+     *    notification immediately so SystemUI drops the media card cleanly.
+     * 3. Keep `session` and `player` alive until `onDestroy()` so if the user reopens Velvet
+     *    immediately inside the same process, `onGetSession()` returns a live controller and
+     *    playback + queue restoration work immediately.
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        persistence?.saveProgress()
+        flushPlayEventTelemetry()
+        persistence?.flushBlocking()
         radioJob?.cancel()
-        session?.player?.let { player ->
-            player.playWhenReady = false
-            player.pause()
-            player.stop()
+        relatedGraphJob?.cancel()
+        likeStatusJob?.cancel()
+        likeToggleJob?.cancel()
+        persistence?.release()
+        persistence?.let { old -> session?.player?.removeListener(old) }
+        persistence = null
+        needsRestoreAfterTaskRemoved = true
+
+        session?.let { activeSession ->
+            runCatching {
+                val player = activeSession.player
+                player.playWhenReady = false
+                player.pause()
+                player.stop()
+                player.clearMediaItems()
+                activeSession.setCustomLayout(ImmutableList.of())
+                onUpdateNotification(activeSession, /* startInForegroundRequired = */ false)
+            }
         }
+
         stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancelAll()
+        }
         stopSelf()
         super.onTaskRemoved(rootIntent)
     }
@@ -174,15 +272,95 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         flushPlayEventTelemetry()
         radioJob?.cancel()
+        relatedGraphJob?.cancel()
+        likeStatusJob?.cancel()
+        likeToggleJob?.cancel()
+        authObserveJob?.cancel()
+        likeSyncJob?.cancel()
         scope.cancel()
+        // release() flushes active queue/progress, sets restored=false, and detaches the listener
+        // BEFORE clearMediaItems() runs so teardown never wipes the saved queue in Room.
         persistence?.release()
+        persistence?.let { old -> session?.player?.removeListener(old) }
         persistence = null
         session?.run {
+            runCatching { player.clearMediaItems() }
             player.release()
             release()
         }
         session = null
+        runCatching {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            getSystemService(NotificationManager::class.java)?.cancelAll()
+        }
         super.onDestroy()
+    }
+
+    private fun refreshLikeStatusForCurrentTrack() {
+        val trackId = session?.player?.currentMediaItem?.mediaId
+        currentLikeTrackId = trackId
+        likeStatusJob?.cancel()
+        if (!isSignedIn || trackId.isNullOrBlank()) {
+            currentIsLiked = null
+            updateNotificationLikeButton()
+            return
+        }
+        // Show already-known synced state immediately, then confirm from the account in background.
+        currentIsLiked = TrackLikeSync.get(trackId)
+        updateNotificationLikeButton()
+        likeStatusJob = scope.launch {
+            val liked = withContext(Dispatchers.IO) {
+                runCatching { libraryRepository.isTrackLiked(trackId) }.getOrNull()
+            }
+            if (currentLikeTrackId == trackId && isSignedIn && liked != null) {
+                currentIsLiked = liked
+                TrackLikeSync.set(trackId, liked)
+                updateNotificationLikeButton()
+            }
+        }
+    }
+
+    private fun handleToggleLikeFromNotification() {
+        if (!isSignedIn) return
+        val trackId = currentLikeTrackId ?: session?.player?.currentMediaItem?.mediaId ?: return
+        val previousLiked = currentIsLiked ?: TrackLikeSync.get(trackId) ?: return
+        val targetLiked = !previousLiked
+        currentLikeTrackId = trackId
+        currentIsLiked = targetLiked
+        TrackLikeSync.set(trackId, targetLiked)
+        updateNotificationLikeButton()
+        likeToggleJob?.cancel()
+        likeToggleJob = scope.launch {
+            val failed = withContext(Dispatchers.IO) {
+                runCatching { libraryRepository.setTrackLiked(trackId, targetLiked) }.isFailure
+            }
+            if (failed && currentLikeTrackId == trackId && isSignedIn) {
+                currentIsLiked = previousLiked
+                TrackLikeSync.set(trackId, previousLiked)
+                updateNotificationLikeButton()
+            }
+        }
+    }
+
+    private fun updateNotificationLikeButton() {
+        val activeSession = session ?: return
+        val liked = currentIsLiked
+        val customLayout = if (isSignedIn && currentLikeTrackId != null && liked != null) {
+            val iconRes = if (liked) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline
+            val displayName = if (liked) "Remove like" else "Like"
+            val iconType = if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+            val likeButton = CommandButton.Builder(iconType)
+                .setCustomIconResId(iconRes)
+                .setDisplayName(displayName)
+                .setSessionCommand(TOGGLE_LIKE_COMMAND)
+                .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                .setEnabled(true)
+                .build()
+            ImmutableList.of(likeButton)
+        } else {
+            ImmutableList.of()
+        }
+        activeSession.setCustomLayout(customLayout)
     }
 
     private fun streamDataSourceFactory(): DataSource.Factory {
@@ -303,6 +481,35 @@ class PlaybackService : MediaSessionService() {
     }
 
     private inner class SessionCallback : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                .buildUpon()
+                .add(TOGGLE_LIKE_COMMAND)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == ACTION_TOGGLE_LIKE) {
+                if (!isSignedIn) {
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+                }
+                handleToggleLikeFromNotification()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -338,6 +545,7 @@ class PlaybackService : MediaSessionService() {
             retriedTrackId = null
             errors.report(null)
             maybeEnqueueAutoRadio(player)
+            refreshLikeStatusForCurrentTrack()
             relatedGraphJob?.cancel()
             if (nextTrack != null) {
                 relatedGraphJob = scope.launch(Dispatchers.IO) {
@@ -357,13 +565,33 @@ class PlaybackService : MediaSessionService() {
                 activeTrackForTelemetry = null
                 radioJob?.cancel()
                 relatedGraphJob?.cancel()
+                likeStatusJob?.cancel()
+                currentLikeTrackId = null
+                currentIsLiked = null
                 lastRadioSeedTrackId = null
+                updateNotificationLikeButton()
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching {
+                    getSystemService(NotificationManager::class.java)?.cancelAll()
+                }
                 return
             }
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                if (needsRestoreAfterTaskRemoved || persistence == null) {
+                    needsRestoreAfterTaskRemoved = false
+                    startObservers()
+                    if (persistence == null) {
+                        persistence = QueuePersistence(player, snapshots).also {
+                            player.addListener(it)
+                            it.restore()
+                        }
+                    }
+                }
                 maybeEnqueueAutoRadio(player)
                 preloadUpcomingLyrics(player)
+                if (currentLikeTrackId == null) {
+                    refreshLikeStatusForCurrentTrack()
+                }
             }
         }
 
@@ -399,6 +627,8 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val NOTIFICATION_CHANNEL_ID = "velvet_media_playback_v2"
+        const val ACTION_TOGGLE_LIKE = "com.ignitrondev.umangsattawan.playback.ACTION_TOGGLE_LIKE"
+        val TOGGLE_LIKE_COMMAND = SessionCommand(ACTION_TOGGLE_LIKE, Bundle.EMPTY)
         const val AUTO_RADIO_THRESHOLD = 3
         const val AUTO_RADIO_BATCH_SIZE = 18
         const val MIN_PLAY_EVENT_MS = 5_000L
@@ -434,30 +664,53 @@ private class VelvetBitmapLoader(
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
         val key = uri.toString()
         cache.get(key)?.let { cached ->
-            return SettableFuture.create<Bitmap>().apply { set(cached) }
+            if (!cached.isRecycled) {
+                val safeCopy = cached.safeImmutableCopy()
+                if (safeCopy != null && !safeCopy.isRecycled) {
+                    return SettableFuture.create<Bitmap>().apply { set(safeCopy) }
+                }
+            }
+            cache.remove(key)
         }
         val future = SettableFuture.create<Bitmap>()
         scope.launch(Dispatchers.IO) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = (URL(key).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 5_000
-                    readTimeout = 6_000
-                    setRequestProperty("User-Agent", "Mozilla/5.0")
+            var lastError: Throwable? = null
+            repeat(2) { attempt ->
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = (URL(key).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        connectTimeout = 8_000
+                        readTimeout = 10_000
+                        setRequestProperty("User-Agent", "Mozilla/5.0")
+                    }
+                    val code = connection.responseCode
+                    if (code !in 200..299) {
+                        throw IOException("HTTP $code while loading artwork from $key")
+                    }
+                    val bytes = connection.inputStream.use { it.readBytes() }
+                    if (bytes.isEmpty()) {
+                        throw IOException("Empty artwork bytes from $key")
+                    }
+                    val bmp = decodeBounded(bytes) ?: throw IOException("Unable to decode bitmap from $key")
+                    cache.put(key, bmp)
+                    val deliverable = bmp.safeImmutableCopy() ?: bmp
+                    future.set(deliverable)
+                    return@launch
+                } catch (t: Throwable) {
+                    lastError = t
+                    if (attempt == 0) delay(300L)
+                } finally {
+                    connection?.disconnect()
                 }
-                val bytes = connection.inputStream.use { it.readBytes() }
-                val bmp = decodeBounded(bytes) ?: throw IOException("Unable to decode bitmap from $key")
-                cache.put(key, bmp)
-                future.set(bmp)
-            } catch (t: Throwable) {
-                future.setException(t)
-            } finally {
-                connection?.disconnect()
             }
+            future.setException(lastError ?: IOException("Failed to load artwork from $key"))
         }
         return future
     }
+
+    private fun Bitmap.safeImmutableCopy(): Bitmap? =
+        if (isRecycled) null else runCatching { copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
 
     private fun decodeBounded(bytes: ByteArray): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -472,8 +725,6 @@ private class VelvetBitmapLoader(
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-        // Center-crop landscape YouTube thumbnails (16:9 / 4:3 with pillarboxes) into crisp 1:1 album art
-        // for OriginOS Dynamic Island, status bar pill, and lockscreen controls.
         val squared = if (decoded.width != decoded.height) {
             val side = min(decoded.width, decoded.height)
             val left = (decoded.width - side) / 2
@@ -551,16 +802,18 @@ private class VelvetMediaNotificationProvider(
         val notification = mediaNotification.notification
         val player = mediaSession.player
         val isPlaying = player.isPlaying
+        val isEmptyOrIdle = player.mediaItemCount == 0 || player.playbackState == Player.STATE_IDLE
         val metadata = player.mediaMetadata
         val trackTitle = metadata.title?.toString()?.trim().orEmpty()
         val trackArtist = metadata.artist?.toString()?.trim().orEmpty()
 
         notification.category = Notification.CATEGORY_TRANSPORT
         notification.visibility = Notification.VISIBILITY_PUBLIC
-        if (isPlaying) {
+        if (isPlaying && !isEmptyOrIdle) {
             notification.flags = notification.flags or Notification.FLAG_ONGOING_EVENT
         } else {
             notification.flags = notification.flags and Notification.FLAG_ONGOING_EVENT.inv()
+            notification.flags = notification.flags and Notification.FLAG_NO_CLEAR.inv()
         }
 
         val extras = notification.extras ?: Bundle().also { notification.extras = it }
@@ -568,21 +821,27 @@ private class VelvetMediaNotificationProvider(
         // Android 16 (API 36+) Live Updates / Promoted Ongoing notification metadata:
         // Adopted by OriginOS 6, One UI 8 Now Bar, HyperOS 3, and stock Android 16 SystemUI.
         if (Build.VERSION.SDK_INT >= 36) {
-            extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, isPlaying)
-            if (trackTitle.isNotEmpty()) {
+            extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, isPlaying && !isEmptyOrIdle)
+            if (trackTitle.isNotEmpty() && !isEmptyOrIdle) {
                 extras.putCharSequence(EXTRA_SHORT_CRITICAL_TEXT, trackTitle.take(MAX_CRITICAL_TEXT_LEN))
+            } else {
+                extras.remove(EXTRA_SHORT_CRITICAL_TEXT)
             }
         }
 
         // Vivo / iQOO OriginOS SuperX media capsule hints.
         if (isVivoOrIqoo) {
-            extras.putBoolean("vivo.notification.superx.enable", true)
+            extras.putBoolean("vivo.notification.superx.enable", !isEmptyOrIdle)
             extras.putString("notification.superx.scene", "MUSIC")
-            extras.putInt("notification.superx.operation", if (isPlaying) 1 else 2)
-            if (trackTitle.isNotEmpty()) {
+            extras.putInt("notification.superx.operation", when {
+                isEmptyOrIdle -> 3
+                isPlaying -> 1
+                else -> 2
+            })
+            if (trackTitle.isNotEmpty() && !isEmptyOrIdle) {
                 extras.putString("notification.superx.title", trackTitle)
             }
-            if (trackArtist.isNotEmpty()) {
+            if (trackArtist.isNotEmpty() && !isEmptyOrIdle) {
                 extras.putString("notification.superx.content", trackArtist)
             }
         }

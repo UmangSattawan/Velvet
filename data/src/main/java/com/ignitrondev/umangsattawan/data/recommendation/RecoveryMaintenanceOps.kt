@@ -32,10 +32,17 @@ class RecoveryMaintenanceOps @Inject constructor(
         val now = System.currentTimeMillis()
         val safeDelta = playTimeMs.coerceIn(1_000L, 4 * 60 * 60 * 1000L)
 
+        val durationMs = track.durationMs ?: 0L
+        val completionRatio = if (durationMs > 5_000L) {
+            (safeDelta.toFloat() / durationMs.toFloat()).coerceIn(0f, 1.5f)
+        } else {
+            0f
+        }
         upsertTrackAndArtists(track, nowMs = now, initialPlayDeltaMs = 0L)
         songDao.incrementPlayStats(
             songId = track.id,
             deltaMs = safeDelta,
+            completionRatio = completionRatio,
             playedAt = now,
             title = track.title,
             thumbnailUrl = track.artworkUri,
@@ -43,7 +50,7 @@ class RecoveryMaintenanceOps @Inject constructor(
             artistIdsCsv = track.artists.joinToString(",") { it.id.orEmpty() },
             albumId = track.album?.id,
             albumName = track.album?.title,
-            durationSec = ((track.durationMs ?: 0L) / 1000L).toInt().coerceAtLeast(0),
+            durationSec = (durationMs / 1000L).toInt().coerceAtLeast(0),
         )
         songDao.insertEvent(
             EventEntity(

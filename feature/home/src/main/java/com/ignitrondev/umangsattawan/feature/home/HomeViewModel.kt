@@ -185,15 +185,44 @@ class HomeViewModel @Inject constructor(
 
     val state: StateFlow<HomeUiState> =
         combine(headerAndFeed, pagination, recommendations, personalizedLayers) { base, page, recs, layers ->
+            val seenTrackIds = HashSet<String>()
+            val seenEntityKeys = HashSet<String>()
+
+            val uniqueQuickPicks = layers.quickPicks.filter { seenTrackIds.add(it.id) }
+
+            val uniqueSpeedDial = layers.localRecommendations.speedDial.filter { seenTrackIds.add(it.id) }
+            val uniqueKeepListening = layers.localRecommendations.keepListening.filter { item ->
+                if (item is MusicTrack) seenTrackIds.add(item.id)
+                else seenEntityKeys.add("${item::class.simpleName}:${item.id}")
+            }
+            val uniqueForgotten = layers.localRecommendations.forgottenFavorites.filter { seenTrackIds.add(it.id) }
+
+            val uniqueRecs = recs.mapNotNull { rec ->
+                val deduped = rec.tracks.filter { seenTrackIds.add(it.id) }
+                if (deduped.size >= 3) rec.copy(tracks = deduped) else null
+            }
+
+            val uniqueSimilar = layers.similarShelves.mapNotNull { shelf ->
+                val deduped = shelf.items.filter { item ->
+                    if (item is MusicTrack) seenTrackIds.add(item.id)
+                    else seenEntityKeys.add("${item::class.simpleName}:${item.id}")
+                }
+                if (deduped.size >= 3) shelf.copy(items = deduped) else null
+            }
+
             base.copy(
                 isRefreshing = page.isRefreshing,
                 justRefreshed = page.justRefreshed,
                 isLoadingMore = page.isLoadingMore,
-                recommendations = recs,
-                quickPicks = layers.quickPicks,
+                recommendations = uniqueRecs,
+                quickPicks = uniqueQuickPicks,
                 quickPicksMode = layers.quickPicksMode,
-                localRecommendations = layers.localRecommendations,
-                similarShelves = layers.similarShelves,
+                localRecommendations = layers.localRecommendations.copy(
+                    speedDial = uniqueSpeedDial,
+                    keepListening = uniqueKeepListening,
+                    forgottenFavorites = uniqueForgotten,
+                ),
+                similarShelves = uniqueSimilar,
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
 
@@ -313,11 +342,14 @@ class HomeViewModel @Inject constructor(
                     recommendJob?.cancel()
                     recommendJob = launch {
                         delay(2_500L)
-                        val similar = runCatching { catalog.relatedTracks(track.id) }
+                        val rawSimilar = runCatching { catalog.relatedTracks(track.id) }
                             .getOrDefault(emptyList())
                             .filter { it.id != track.id }
                             .distinctBy { it.id }
-                            .take(14)
+                        val similar = runCatching {
+                            recommendationEngine.filterCatalogItems(rawSimilar, currentContentFilter())
+                                .filterIsInstance<MusicTrack>()
+                        }.getOrDefault(rawSimilar).take(14)
                         if (similar.isNotEmpty()) {
                             val newest = DynamicRecommendation(
                                 seedTrackId = track.id,
@@ -379,10 +411,14 @@ class HomeViewModel @Inject constructor(
             }
 
             player.state.value.currentTrack?.let { currentTrack ->
-                val freshRecs = runCatching { catalog.relatedTracks(currentTrack.id) }
+                val rawFreshRecs = runCatching { catalog.relatedTracks(currentTrack.id) }
                     .getOrDefault(emptyList())
                     .filter { it.id != currentTrack.id }
                     .distinctBy { it.id }
+                val freshRecs = runCatching {
+                    recommendationEngine.filterCatalogItems(rawFreshRecs, currentContentFilter())
+                        .filterIsInstance<MusicTrack>()
+                }.getOrDefault(rawFreshRecs)
                     .shuffled()
                     .take(14)
                 if (freshRecs.isNotEmpty()) {

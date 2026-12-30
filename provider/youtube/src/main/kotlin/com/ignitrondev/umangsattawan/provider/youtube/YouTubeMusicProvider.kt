@@ -205,116 +205,21 @@ class YouTubeMusicProvider internal constructor(
     }
 
     /**
-     * Searches YouTube Music with parallel unfiltered + Songs-filtered queries and query-token
-     * relevance ranking so exact song matches always appear at the top and unrelated noise is filtered.
+     * Searches YouTube Music using the real unfiltered InnerTube Music search endpoint so Velvet
+     * shows YouTube Music's exact results and native ordering without extra merged noise.
      */
     override suspend fun search(query: String): SearchResults = request("search") {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             return@request SearchResults(trimmed, null, emptyList(), emptyList(), emptyList(), emptyList())
         }
-        val wordCount = trimmed.split(Regex("\\s+")).count { it.isNotBlank() }
-
-        coroutineScope {
-            val baseJob = async {
-                SearchParser.parse(
-                    trimmed,
-                    session.innerTube.search(MUSIC_CLIENT, query = trimmed).toJson("search"),
-                )
-            }
-            val songsJob = async {
-                runCatching {
-                    SearchParser.parse(
-                        trimmed,
-                        session.innerTube.search(MUSIC_CLIENT, query = trimmed, params = SEARCH_FILTER_SONGS).toJson("search songs"),
-                    ).tracks
-                }.getOrElse { error ->
-                    if (error is CancellationException) throw error
-                    emptyList()
-                }
-            }
-            val videosJob = async {
-                if (wordCount >= 3) {
-                    runCatching {
-                        SearchParser.parse(
-                            trimmed,
-                            session.innerTube.search(MUSIC_CLIENT, query = trimmed, params = SEARCH_FILTER_VIDEOS).toJson("search videos"),
-                        ).tracks
-                    }.getOrElse { error ->
-                        if (error is CancellationException) throw error
-                        emptyList()
-                    }
-                } else {
-                    emptyList()
-                }
-            }
-
-            val base = baseJob.await()
-            val songTracks = songsJob.await()
-            val videoTracks = videosJob.await()
-            val topTrack = base.topResult as? MusicTrack
-            val merged = (listOfNotNull(topTrack) + songTracks + base.tracks + videoTracks)
-                .distinctBy { it.id }
-
-            val ranked = rankAndFilterSearchTracks(merged, trimmed)
-            val bestTopResult = when {
-                base.topResult is MusicTrack && ranked.isNotEmpty() -> ranked.first()
-                else -> base.topResult
-            }
-            val topId = (bestTopResult as? MusicTrack)?.id
-            base.copy(
-                topResult = bestTopResult,
-                tracks = ranked.filterNot { it.id == topId },
-            )
-        }
+        val response = session.innerTube.search(MUSIC_CLIENT, query = trimmed).toJson("search")
+        val results = SearchParser.parse(trimmed, response)
+        val topId = (results.topResult as? MusicTrack)?.id
+        results.copy(
+            tracks = results.tracks.distinctBy { it.id }.filterNot { it.id == topId },
+        )
     }
-
-    private fun rankAndFilterSearchTracks(tracks: List<MusicTrack>, rawQuery: String): List<MusicTrack> {
-        if (tracks.isEmpty() || rawQuery.isBlank()) return tracks
-        val normQuery = normalizeSearchText(rawQuery)
-        val queryTokens = normQuery.split(" ").filter { it.isNotBlank() }
-        if (queryTokens.isEmpty()) return tracks
-
-        val scored = tracks.mapIndexed { originalIndex, track ->
-            val normTitle = normalizeSearchText(track.title)
-            val normArtists = normalizeSearchText(track.artistNames)
-            val normAlbum = normalizeSearchText(track.album?.title.orEmpty())
-            val combinedMeta = "$normTitle $normArtists $normAlbum"
-
-            var score = 0
-            if (normTitle == normQuery) score += 130
-            if ("$normTitle $normArtists" == normQuery || "$normArtists $normTitle" == normQuery) score += 150
-            if (normTitle.startsWith(normQuery)) score += 75
-            else if (normQuery in normTitle) score += 48
-
-            val titleMatches = queryTokens.count { token -> token in normTitle }
-            val metaMatches = queryTokens.count { token -> token in combinedMeta }
-
-            if (metaMatches == queryTokens.size) score += 55
-            score += (titleMatches * 30) / queryTokens.size
-            score += (metaMatches * 24) / queryTokens.size
-            if (!track.isVideo) score += 12
-
-            val positionBonus = (tracks.size - originalIndex).coerceIn(0, 14)
-            Triple(track, score + positionBonus, metaMatches)
-        }
-
-        val hasStrongMatches = scored.count { it.third > 0 } >= 3
-        val filtered = if (hasStrongMatches) {
-            scored.filter { it.third > 0 }
-        } else {
-            scored
-        }
-        return filtered
-            .sortedByDescending { it.second }
-            .map { it.first }
-    }
-
-    private fun normalizeSearchText(text: String): String =
-        text.lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
 
     /** Live YouTube Music autocomplete suggestions (supports titles, artists, and partial lyrics). */
     override suspend fun searchSuggestions(query: String): List<String> = request("search suggestions") {
@@ -654,8 +559,6 @@ class YouTubeMusicProvider internal constructor(
         const val PLAYLISTS_BROWSE_ID = "FEmusic_liked_playlists"
         const val SUBSCRIBED_ARTISTS_BROWSE_ID = "FEmusic_library_corpus_artists"
         const val MEMBERSHIPS_BROWSE_ID = "SPunlimited"
-        const val SEARCH_FILTER_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
-        const val SEARCH_FILTER_VIDEOS = "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D"
         const val EXPLORE_SUPPLEMENT_TIMEOUT_MS = 2_000L
         const val PREMIUM_CHECK_TIMEOUT_MS = 3_500L
         const val PREMIUM_STREAM_PROBE_TIMEOUT_MS = 2_500L

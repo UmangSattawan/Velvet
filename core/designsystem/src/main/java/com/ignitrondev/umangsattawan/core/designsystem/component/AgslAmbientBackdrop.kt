@@ -50,7 +50,7 @@ import kotlin.math.sin
 private const val LOOP_SECONDS = 52f
 private const val TARGET_FRAME_STEP_NS = 33_333_333L
 
-private const val YUMA_AMBIENT_AGSL = """
+private const val VELVET_AMBIENT_AGSL = """
 uniform float2 resolution;
 uniform float time;
 layout(color) uniform half4 seamLeft;
@@ -180,7 +180,7 @@ private fun AgslShaderSurface(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val shader = remember { RuntimeShader(YUMA_AMBIENT_AGSL) }
+    val shader = remember { RuntimeShader(VELVET_AMBIENT_AGSL) }
     Box(
         modifier = modifier.drawBehind {
             shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))

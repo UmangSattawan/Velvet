@@ -66,7 +66,8 @@ class HomeQuickPicksManager @Inject constructor(
             }
             .map { tracks ->
                 val blocked = songDao.blockedArtistIds().toSet()
-                tracks.filter { it.passesContentFilter(blocked, filter) }.distinctBy { it.id }
+                val disliked = songDao.dislikedSongIds().toSet()
+                tracks.filter { it.passesContentFilter(blocked, filter, disliked) }.distinctBy { it.id }
             }
             .distinctUntilChanged { old, new -> old.map { it.id } == new.map { it.id } }
     }

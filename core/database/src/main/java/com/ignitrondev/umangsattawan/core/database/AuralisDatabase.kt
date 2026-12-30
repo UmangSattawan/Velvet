@@ -10,6 +10,7 @@ import com.ignitrondev.umangsattawan.core.database.dao.LyricsDao
 import com.ignitrondev.umangsattawan.core.database.dao.PlaybackQueueDao
 import com.ignitrondev.umangsattawan.core.database.dao.RecentSearchDao
 import com.ignitrondev.umangsattawan.core.database.dao.SongDao
+import com.ignitrondev.umangsattawan.core.database.dao.StreamMappingDao
 import com.ignitrondev.umangsattawan.core.database.entity.ArtistEntity
 import com.ignitrondev.umangsattawan.core.database.entity.EventEntity
 import com.ignitrondev.umangsattawan.core.database.entity.LyricsEntity
@@ -19,6 +20,8 @@ import com.ignitrondev.umangsattawan.core.database.entity.RecentSearchEntity
 import com.ignitrondev.umangsattawan.core.database.entity.RelatedSongMapEntity
 import com.ignitrondev.umangsattawan.core.database.entity.SongArtistMapEntity
 import com.ignitrondev.umangsattawan.core.database.entity.SongEntity
+import com.ignitrondev.umangsattawan.core.database.entity.StreamMappingEntity
+import com.ignitrondev.umangsattawan.core.database.entity.TrackLikeSourceEntity
 
 @Database(
     entities = [
@@ -31,12 +34,13 @@ import com.ignitrondev.umangsattawan.core.database.entity.SongEntity
         EventEntity::class,
         RelatedSongMapEntity::class,
         LyricsEntity::class,
+        StreamMappingEntity::class,
+        TrackLikeSourceEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
-        AutoMigration(from = 2, to = 3),
     ],
 )
 abstract class AuralisDatabase : RoomDatabase() {
@@ -47,4 +51,6 @@ abstract class AuralisDatabase : RoomDatabase() {
     abstract fun songDao(): SongDao
 
     abstract fun lyricsDao(): LyricsDao
+
+    abstract fun streamMappingDao(): StreamMappingDao
 }

@@ -44,4 +44,10 @@ interface PlayerController {
      * the media notification goes away.
      */
     fun stop()
+
+    /**
+     * Reloads the last persisted playback snapshot into the mini-player if nothing is currently
+     * active and the user did not explicitly dismiss/close the session.
+     */
+    fun restoreLastSessionIfNeeded() = Unit
 }

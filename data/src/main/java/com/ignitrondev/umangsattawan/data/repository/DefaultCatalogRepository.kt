@@ -19,6 +19,7 @@ import com.ignitrondev.umangsattawan.domain.model.MusicTrack
 import com.ignitrondev.umangsattawan.domain.model.PlaylistDetail
 import com.ignitrondev.umangsattawan.domain.model.SearchResults
 import com.ignitrondev.umangsattawan.domain.repository.CatalogRepository
+import com.ignitrondev.umangsattawan.data.search.VelvetSearchEngine
 import com.ignitrondev.umangsattawan.provider.api.CatalogProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -40,16 +41,19 @@ class DefaultCatalogRepository internal constructor(
     private val provider: CatalogProvider,
     private val clock: () -> Long,
     private val snapshotFile: File? = null,
+    private val searchEngine: VelvetSearchEngine? = null,
 ) : CatalogRepository {
 
     @Inject
     constructor(
         @ApplicationContext context: Context,
         provider: CatalogProvider,
+        searchEngine: VelvetSearchEngine,
     ) : this(
         provider = provider,
         clock = System::currentTimeMillis,
         snapshotFile = File(context.cacheDir, SNAPSHOT_FILE_NAME),
+        searchEngine = searchEngine,
     )
 
     private val homeLock = Mutex()
@@ -92,9 +96,11 @@ class DefaultCatalogRepository internal constructor(
 
     override suspend fun relatedTracks(trackId: String): List<MusicTrack> = provider.relatedTracks(trackId)
 
-    override suspend fun search(query: String): SearchResults = provider.search(query)
+    override suspend fun search(query: String): SearchResults =
+        searchEngine?.search(query) ?: provider.search(query)
 
-    override suspend fun searchSuggestions(query: String): List<String> = provider.searchSuggestions(query)
+    override suspend fun searchSuggestions(query: String): List<String> =
+        searchEngine?.suggestions(query) ?: provider.searchSuggestions(query)
 
     override suspend fun album(id: String): AlbumDetail = provider.album(id)
 

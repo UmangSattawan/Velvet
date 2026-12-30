@@ -72,7 +72,7 @@
 
 - **4-Layer Personalized Recommendation Engine** — Local Room listening-telemetry graph (`song`, `artist`, `song_artist_map`, `event`, `related_song_map`) powering **Quick Picks / Based on Last Listen**, **Speed Dial**, **Keep Listening** (14-day window), **Forgotten Favorites** (30-day decay), **Similar to Seed Song & Artist** shelves, and a **Multi-Seed Affinity Local Mix Queue**.
 - **Multi-Provider Synced Lyrics & 3-Tier Karaoke Engine** — Parallel lyric orchestration across **LrcLib**, **KuGou**, **BetterLyrics (TTML)**, **SimpMusic**, **LyricsPlus**, and **YouTube TimedText**, featuring word-by-word glow sweep, syllable-timed fill, sentence karaoke, automatic **Multi-Script Romanization** (Hindi/Devanagari, Japanese Kanji via Kuromoji, Korean Hangul, Arabic, Cyrillic, Greek, etc.), and **Persistent Lyrics Mode** across track skips.
-- **YDS 2.2 Dynamic Glass UI & Always-On Frosted Popup Blur** — Every popup, selection dialog, queue sheet, track details card, and share overlay automatically blurs the underlying screen for crisp legibility. Includes `YumaGooSwitch` metaball toggles, `YumaElasticSlider` pure-white timeline with velocity stretch, dimmed full-bleed blurred photo backdrop with inner glass rim lighting, and instant 1-frame transitions when **Reduce animations** is enabled.
+- **VDS 2.2 Dynamic Glass UI & Always-On Frosted Popup Blur** — Every popup, selection dialog, queue sheet, track details card, and share overlay automatically blurs the underlying screen for crisp legibility. Includes `VelvetGooSwitch` metaball toggles, `VelvetElasticSlider` pure-white timeline with velocity stretch, dimmed full-bleed blurred photo backdrop with inner glass rim lighting, and instant 1-frame transitions when **Reduce animations** is enabled.
 - **Library Structural Skeleton Loader & Parallel Token-Ranked Search** — Smooth shimmer skeleton mirroring the exact loaded Library hierarchy (Liked Music, square & circular carousels, and Recently Played rows), plus parallel unfiltered + Songs-filtered YouTube Music search ranked by query-token relevance.
 - **Google Calendar Indian Festival Theme & Logo Sync** — Automatically syncs variable lunar/solar Indian festival dates from Google Calendar's official Indian Holidays feed (`en.indian#holiday@group.v.calendar.google.com`), activating festive app branding 15 days prior and automatically reverting the day after each festival ends without requiring an app update.
 
@@ -88,7 +88,7 @@ Get the latest **v1.0.5** release directly from **[GitHub Releases](https://gith
 
 - **4-Layer Personalized Discovery** — On-device listening graph (`song`, `artist`, `event`, `related_song_map`) driving **Quick Picks**, **Based on Your Last Listen**, **Speed Dial**, **Keep Listening**, **Forgotten Favorites**, **Similar Shelves**, and **Multi-Seed Affinity Radio Mixes**.
 - **6-Provider 3-Tier Karaoke Lyrics & Romanization** — Word-by-word glow sweep, syllable-timed fill, sentence karaoke, persistent lyrics mode across track skips, and automatic phonetic romanization across 14+ non-Latin scripts.
-- **YDS 2.2 Dynamic Glass Interface** — Real-time refractive floating chrome, always-on background blur behind every popup/dialog, metaball `YumaGooSwitch` controls, pure-white elastic timeline slider, and zero-glitch instant mode when animations are disabled.
+- **VDS 2.2 Dynamic Glass Interface** — Real-time refractive floating chrome, always-on background blur behind every popup/dialog, metaball `VelvetGooSwitch` controls, pure-white elastic timeline slider, and zero-glitch instant mode when animations are disabled.
 - **Velvet Sculpted Expanding Dock** — Bespoke floating squircle navigation bar with concentric expanding active pill, smooth spring physics, and seamless Liquid Glass / Obsidian Glass adaptation.
 - **120Hz / 144Hz Native Motion** — High-refresh-rate display unlocking, GPU-only spring navigation transitions, and zero-jank scrolling.
 - **Full-Screen Landscape Study Mode** — Dedicated landscape study companion with live clock & date, glowing ambient album poster, auto-hiding Liquid Glass transport deck, and optional unboxed flowing synced lyrics.
@@ -116,7 +116,7 @@ Get the latest **v1.0.5** release directly from **[GitHub Releases](https://gith
 | `:app` | Application entry point, navigation host, floating chrome, update popup, and DI bindings |
 | `:core:auth` | Google sign-in WebView flow and AES-GCM encrypted local session vault |
 | `:core:database` | Room v3 database for 4-layer recommendation telemetry, related-song graph, search history, and persisted playback queues |
-| `:core:designsystem` | YDS 2.2 Liquid Glass / Obsidian Glass components, Google Calendar festival logo sync, goo switches, elastic slider, and 144Hz motion tokens |
+| `:core:designsystem` | VDS 2.2 Liquid Glass / Obsidian Glass components, Google Calendar festival logo sync, goo switches, elastic slider, and 144Hz motion tokens |
 | `:core:share` | Frosted share sheet and high-res card/link generation for tracks, albums, artists, and playlists |
 | `:core:ui` | Shared catalog cards, rows, carousels, and screen state views |
 | `:data` | 4-layer recommendation engine, 6-provider lyrics orchestrator, romanizer, and repositories |
@@ -126,7 +126,7 @@ Get the latest **v1.0.5** release directly from **[GitHub Releases](https://gith
 | `:feature:library` | Signed-in library collections, Liked Music, listening history, and structural skeleton loader |
 | `:feature:browse` | Artist, album, and playlist detail screens |
 | `:feature:player` | Now Playing screen, 3-Tier Karaoke lyrics, Study Mode, queue sheet, and track details |
-| `:feature:settings` | YDS 2.2 appearance & discovery preferences, Account & Premium status card, community links, About, and UPI support |
+| `:feature:settings` | VDS 2.2 appearance & discovery preferences, Account & Premium status card, community links, About, and UPI support |
 | `:playback` | Media3 `MediaSessionService`, stream resolution, and media notifications |
 | `:provider:api` | Provider-agnostic streaming, catalog, lyrics, and session interfaces |
 | `:provider:youtube` | YouTube Music InnerTube client implementation and stream parsers |

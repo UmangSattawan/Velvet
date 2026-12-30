@@ -67,7 +67,7 @@ class SearchViewModelTest {
     @Test
     fun typingIsDebouncedAndOnlyTheLastQueryIsSearched() = runTest(dispatcher) {
         val catalog = FakeCatalog()
-        val viewModel = SearchViewModel(catalog, FakeHistory())
+        val viewModel = VelvetSearchViewModel(catalog, FakeHistory())
         backgroundScope.launch { viewModel.state.collect() }
 
         listOf("m", "m8", "m83").forEach {
@@ -85,7 +85,7 @@ class SearchViewModelTest {
     @Test
     fun blankQueryShowsRecentSearchesAndSearchActionRemembersQuery() = runTest(dispatcher) {
         val catalog = FakeCatalog()
-        val viewModel = SearchViewModel(catalog, FakeHistory())
+        val viewModel = VelvetSearchViewModel(catalog, FakeHistory())
         backgroundScope.launch { viewModel.state.collect() }
 
         viewModel.onSearch("daft punk")

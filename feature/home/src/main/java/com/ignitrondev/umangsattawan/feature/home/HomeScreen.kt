@@ -167,7 +167,7 @@ fun HomeScreen(
         }
     }
 
-    // Pinned ambient artwork + YDS 2.2 Home Ambient Canvas behind header and feed.
+    // Pinned ambient artwork + VDS 2.2 Home Ambient Canvas behind header and feed.
     val homeAmbientPreset by AppearancePreferences.homeAmbientPreset.collectAsStateWithLifecycle()
     val palette by rememberExtractedPalette(state.continueListening?.track?.artworkUri)
     val wash by rememberArtworkWash(state.continueListening?.track?.artworkUri)
@@ -197,12 +197,6 @@ fun HomeScreen(
             )
         },
     ) {
-        HomeAmbientBackground(
-            preset = homeAmbientPreset,
-            accentColor = palette.vibrant,
-            isObscured = expandedSection != null,
-            modifier = Modifier.fillMaxSize(),
-        )
         val washFadeBrush = remember(colors.background) {
             Brush.verticalGradient(
                 0f to Color.Transparent,
@@ -233,6 +227,15 @@ fun HomeScreen(
                 )
             }
         }
+        // Layer ambient presets cleanly OVER the artwork wash (and behind the LazyColumn feed)
+        // so AURORA_FIELD, DOT_GRID, SIGNAL_FLOW, PIXEL_SNOW, and AURORA_SNOW are clearly visible.
+        HomeAmbientBackground(
+            preset = homeAmbientPreset,
+            accentColor = palette.vibrant,
+            isObscured = expandedSection != null,
+            drawBaseBackground = false,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         LazyColumn(
             state = listState,

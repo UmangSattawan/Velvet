@@ -69,7 +69,7 @@ import com.ignitrondev.umangsattawan.domain.model.SearchResults
 fun SearchDestination(
     actions: CatalogActions,
     modifier: Modifier = Modifier,
-    viewModel: SearchViewModel = hiltViewModel(),
+    viewModel: VelvetSearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
@@ -253,6 +253,7 @@ private fun QueryResultsFeed(
     val spacing = AuralisTheme.spacing
     val colors = AuralisTheme.colors
     val songs = stringResource(R.string.feature_search_songs)
+    val videos = stringResource(R.string.feature_search_videos)
     val albums = stringResource(R.string.feature_search_albums)
     val artists = stringResource(R.string.feature_search_artists)
     val playlists = stringResource(R.string.feature_search_playlists)
@@ -314,6 +315,7 @@ private fun QueryResultsFeed(
                         group(top, "top", listOf(best), actions)
                     }
                     group(songs, "songs", data.tracks, actions)
+                    group(videos, "videos", data.videos, actions)
                     group(artists, "artists", data.artists, actions)
                     group(albums, "albums", data.albums, actions)
                     group(playlists, "playlists", data.playlists, actions)

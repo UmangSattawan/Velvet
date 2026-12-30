@@ -40,9 +40,15 @@ data class SearchResults(
     val albums: List<MusicAlbum>,
     val artists: List<MusicArtist>,
     val playlists: List<MusicPlaylist>,
+    val videos: List<MusicTrack> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = topResult == null && tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
+        get() = topResult == null &&
+            tracks.isEmpty() &&
+            videos.isEmpty() &&
+            albums.isEmpty() &&
+            artists.isEmpty() &&
+            playlists.isEmpty()
 }
 
 /**

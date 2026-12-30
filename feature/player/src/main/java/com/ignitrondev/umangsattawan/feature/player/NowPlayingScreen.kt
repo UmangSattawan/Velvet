@@ -88,7 +88,7 @@ import com.ignitrondev.umangsattawan.core.designsystem.component.GlassStyle
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlassSurface
 import com.ignitrondev.umangsattawan.core.designsystem.component.GlowingArtwork
 import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetOrbitalLoader
-import com.ignitrondev.umangsattawan.core.designsystem.component.YumaElasticSlider
+import com.ignitrondev.umangsattawan.core.designsystem.component.VelvetElasticSlider
 import com.ignitrondev.umangsattawan.core.designsystem.component.prefetchArtworkAndWash
 import com.ignitrondev.umangsattawan.core.designsystem.icon.AuralisIcons
 import com.ignitrondev.umangsattawan.core.designsystem.motion.pressScale
@@ -302,7 +302,7 @@ fun NowPlayingScreen(
                                         .padding(horizontal = spacing.sm),
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                YumaKaraokeView(
+                                VelvetKaraokeView(
                                     track = track,
                                     lyrics = lyrics,
                                     positionMsFlow = viewModel.positionMs,
@@ -885,7 +885,7 @@ private fun PlayerSeekSection(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        YumaElasticSlider(
+        VelvetElasticSlider(
             valueProvider = fractionProvider,
             onValueChange = { dragFraction = it },
             onValueChangeFinished = {

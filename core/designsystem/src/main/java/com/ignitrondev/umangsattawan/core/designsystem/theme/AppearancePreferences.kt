@@ -28,7 +28,7 @@ enum class QuickPicksPreference(val label: String) {
 }
 
 /**
- * Persisted YDS 2.2 appearance, motion, lyrics, and discovery filter preferences.
+ * Persisted VDS 2.2 appearance, motion, lyrics, and discovery filter preferences.
  * Loaded off-main-thread during startup; writes use async `apply()` for instant live updates.
  */
 object AppearancePreferences {
